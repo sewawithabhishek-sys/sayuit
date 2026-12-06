@@ -13,11 +13,9 @@
 .local-draft-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:12px;color:#9eafc4}
 .privacy-text-button{border:0;background:transparent;color:#b5fce1;text-decoration:underline;text-underline-offset:3px;padding:2px 0;font:inherit;cursor:pointer}
 .browser-privacy{display:flex;justify-content:space-between;align-items:center;gap:22px;padding-top:20px;padding-bottom:24px}
-.browser-privacy h4,.privacy-notice h4{color:#e8f2ff;margin:0 0 6px;font-size:15px}
-.browser-privacy p,.privacy-notice p{font-size:12px;line-height:1.6;color:#aabbd0;max-width:650px;margin:4px 0}
+.browser-privacy h4{color:#e8f2ff;margin:0 0 6px;font-size:15px}
+.browser-privacy p{font-size:12px;line-height:1.6;color:#aabbd0;max-width:650px;margin:4px 0}
 .browser-privacy .privacy-retention{font-size:11px;color:#91a3b8}
 .privacy-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .privacy-actions .btn{font-size:12px;min-height:36px;padding:9px 12px;white-space:normal}
-.privacy-notice{position:fixed;z-index:50;right:22px;bottom:22px;width:min(370px,calc(100vw - 32px));padding:17px 18px;background:#101e30;border:1px solid #3b586e;border-radius:14px;box-shadow:0 12px 36px #0008}
-.privacy-notice .privacy-actions{margin-top:12px}
-@media(max-width:760px){.browser-privacy{flex-direction:column;align-items:flex-start;gap:12px}.privacy-notice{right:16px;bottom:16px}}
+@media(max-width:760px){.browser-privacy{flex-direction:column;align-items:flex-start;gap:12px}}

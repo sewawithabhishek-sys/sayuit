@@ -1,6 +1,6 @@
 # Saryu IT — company website
 
-A responsive React + Vite marketing website with six independent routes, an original CSS 3D visual system, and an enquiry brief builder. No backend, third-party tracking scripts, external image dependencies or third-party font requests. Optional browser-only activity history is available with visitor consent.
+A responsive React + Vite marketing website with six independent routes, an original CSS 3D visual system, and an enquiry brief builder. No backend, third-party tracking scripts, external image dependencies or third-party font requests. Basic browser-only activity history is enabled by default, without a popup; visitors can disable it in the footer.
 
 ## Run locally
 
@@ -35,11 +35,11 @@ The form does not transmit or store data on a server. Preparing an enquiry saves
 ## Browser-local data (future backend migration)
 
 - Storage key: `saryu:local:v1` (schemaVersion 1), implemented in `src/browserStore.js`.
-- `preferences`: `rememberDraft` and `activity` (`unset`, `allowed`, `denied`).
+- `preferences`: `rememberDraft` and `activity` (`allowed`, `denied`); absent and legacy `unset` values default to `allowed`, while explicit `denied` is always respected.
 - `draft`: optional `updatedAt` (epoch milliseconds) and `fields` (name, email, company, service, budget, details).
 - `enquiries`: up to 20 explicit local preparations with `id`, `createdAt`, `source`, `deliveryStatus: local_only` and `fields`. Identical submissions are deduplicated.
-- `activity`: up to 150 opt-in events with `id`, `createdAt`, `type` and allowlisted page path only. No raw query strings, form contents, IP addresses, keystrokes or fingerprinting.
-- Records expire after 30 days; expired records are filtered when read and pruned on a later visit. Visitors can disable draft storage, disable and clear activity, or clear all local records.
+- `activity`: up to 150 local-only events with `id`, `createdAt`, `type` and allowlisted page path only. No raw query strings, form contents, IP addresses, keystrokes or fingerprinting.
+- Records expire after 30 days; expired records are filtered when read and pruned on a later visit. Visitors can disable draft storage, disable and clear activity, or clear all local records using the footer controls. Clearing all data also disables activity recording until the visitor enables it again.
 - Storage is origin/device/browser-specific; no central collection is possible until a visitor returns and explicitly agrees to send eligible records to a future backend. Never silently upload historical data. The future server should validate records, deduplicate IDs, limit requests and use an appropriate privacy notice and retention policy.
 - Run `npm test` for storage helper tests.
 
