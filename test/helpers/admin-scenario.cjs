@@ -56,7 +56,7 @@ async function scenario(store,{concurrency=false,log=()=>{}}={}){
  await d.archive(u,'clients',t.id,{revision:updated.revision});assert.equal((await store.findTenant(t.id)).status,'suspended');
  assert.equal((await store.findTenant(other.id)).status,'active');
  assert.equal((await d.listRows(u,'users')).rows.length,2);
- const scoped={productScope:'selected',products:['restaurant'],sections:{users:grant(['id','name']),clients:grant(['id','name'],['view'],{scope:'selected',ids:[t.id,other.id],denyIds:[other.id]}),subscriptions:grant(['id','revision','priceMinor'],['view','edit'],{scope:'selected',ids:[t.id],writeFields:['priceMinor'],actionConditions:{edit:[{field:'priceMinor',op:'lte',value:100}]}})}};
+ const scoped={productScope:'selected',products:['restaurant'],peerAdminIds:[rv.id],sections:{users:grant(['id','name']),clients:grant(['id','name'],['view'],{scope:'selected',ids:[t.id,other.id],denyIds:[other.id]}),subscriptions:grant(['id','revision','priceMinor'],['view','edit'],{scope:'selected',ids:[t.id],writeFields:['priceMinor'],actionConditions:{edit:[{field:'priceMinor',op:'lte',value:100}]}})}};
  let r;
  if(concurrency){
   const before=await store.findTenant(t.id);
@@ -68,6 +68,29 @@ async function scenario(store,{concurrency=false,log=()=>{}}={}){
  assert.equal((await d.listRows(actor,'clients')).rows.length,1);assert.equal((await d.listRows(actor,'users')).rows.length,1);
  await assert.rejects(d.listRows(actor,'clients',{action:'export'}),/ACTION_DENIED/);
  log('ADMIN_SCOPE_CREATION_ARCHIVE_APPROVAL_TEMPLATES_OK');
+ assert.equal((await d.peerAdmins(actor))[0].id,rv.id);
+ assert.equal((await d.peerAccess(actor,rv.id)).sections.length,0);
+ await assert.rejects(d.peerRows(actor,rv.id,'clients'),/ACTION_DENIED/);
+ const peer=await d.createAdmin(root,{email:'peer@fixture.test',name:'Peer',password:pass,policy:{productScope:'all',products:[],sections:{clients:grant(['id','name','status'],['view','edit'],{readFields:['id','name','status','revision'],writeFields:['name']}),users:grant(['id','name','email'])}}});
+ const peerGrant=await d.updateAdmin(root,rv.id,{revision:rv.revision,policy:{...reviewerPolicy,peerAdminIds:[peer.id],sections:{...reviewerPolicy.sections,clients:grant(['id','name'],['view'],{scope:'selected',ids:[t.id]}),users:grant(['id','name'])}}});
+ const peerViewer=await store.findUser(peerGrant.id);
+ assert.deepEqual((await d.peerRows(peerViewer,peer.id,'clients')).rows.map(x=>x.id),[t.id]);
+ assert.ok((await d.peerRows(peerViewer,peer.id,'users')).rows.every(x=>x.email===undefined));
+ assert.equal((await d.peerRows(peerViewer,peer.id,'clients')).editableIds.length,0);
+ const control=await d.controlAccess(root,peer.id);assert.ok(control.sections.find(x=>x.key==='configuration').actions.includes('edit'));
+ assert.equal((await d.listRows(root,'clients',{rootControl:true})).rows.length,2);
+ await assert.rejects(d.listRows(peerViewer,'clients',{rootControl:true}),/FORBIDDEN/);
+ const otherBefore=await store.findTenant(other.id);
+ const rootEdited=await d.edit(root,'clients',other.id,{revision:otherBefore.revision,changes:{name:'Root control edit'}},{rootControl:true});assert.equal(rootEdited.name,'Root control edit');
+ await d.edit(root,'configuration',other.id,{revision:rootEdited.revision,changes:{forms:[form]}},{rootControl:true});
+ assert.equal((await store.findTenant(other.id)).settings.engine.forms[0].key,'intake');
+ const rootPlan=await d.create(root,'plans',{productId:'restaurant',slug:'rootcontrol',name:'Root control plan',features:{billing:true},priceMinor:100,currency:'INR',interval:'month'},{rootControl:true});
+ await d.archive(root,'plans',rootPlan.id,{revision:rootPlan.revision},{rootControl:true});
+ assert.equal((await store.findPlan(rootPlan.id)).status,'archived');
+ assert.ok((await store.scopedAdminRows('audit_events',{action:'superadmin.control.clients.edited'})).some(x=>x.actorId===root._id&&x.targetId===other.id));
+ await d.updateAdmin(root,peer.id,{revision:peer.revision,status:'disabled'});
+ await assert.rejects(d.peerAccess(peerViewer,peer.id),/NOT_FOUND/);
+ log('ADMIN_REDIRECT_ROOT_CONTROL_PEER_INTERSECTION_OK');
  let now=Date.now();const key=randomBytes(32).toString('hex'),clock=()=>now,auth=makeAuth(store,{clock,mfaKey:key}),security=makeSecurity(store,{clock,key});
  const session=await auth.login({email:actor.email,password:pass},'fixture','Fixture browser');assert.equal((await security.sessions(actor,'')).length,1);
  const enrollment=await security.begin(actor,{currentPassword:pass});

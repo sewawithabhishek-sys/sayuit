@@ -62,6 +62,16 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
       if(op==='attachments'&&!rid&&method==='POST')return send(201,await runtime.uploadAttachment(user,id,await body(req,ATTACHMENT_BODY)));
       if(op==='attachments'&&!rid&&method==='GET')return send(200,await runtime.getAttachment(user,id,q));
     }
+    // Peer preview is a dedicated read-only API. It never issues a target session.
+    if(path==='/api/v1/core/delegated/peer-admins'||path.startsWith('/api/v1/core/delegated/peer-admins/')){
+      if(method!=='GET')fail('READ_ONLY_PREVIEW',403);
+      if(path.endsWith('/peer-admins'))return send(200,await delegation.peerAdmins(user));
+      const peer=/^\/api\/v1\/core\/delegated\/peer-admins\/([^/]+)\/(access|rows)$/.exec(path);
+      if(!peer||!idPattern.test(peer[1]))fail('NOT_FOUND',404);
+      if(peer[2]==='access')return send(200,await delegation.peerAccess(user,peer[1]));
+      if(url.searchParams.has('action'))fail('READ_ONLY_PREVIEW',403);
+      return send(200,await delegation.peerRows(user,peer[1],url.searchParams.get('section'),Number(url.searchParams.get('page')||0)));
+    }
     if(path==='/api/v1/core/delegated/access'&&method==='GET')return send(200,delegation.access(user));
     if(path==='/api/v1/core/delegated/config-requests'&&method==='GET')return send(200,await delegation.requests(user,url.searchParams.get('tenantId'),Number(url.searchParams.get('page')||0)));
     match=/^\/api\/v1\/core\/delegated\/config-requests\/([^/]+)\/decide$/.exec(path);
@@ -82,6 +92,23 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
     if(user.platformRole!=='superadmin')fail('FORBIDDEN',403);
     const root='/api/v1/core/admin';
     const after=url.searchParams.get('after')||undefined;if(after&&!idPattern.test(after))fail('INVALID_CURSOR');
+    // The authenticated actor remains the real Super Admin. The target is context only.
+    match=/^\/api\/v1\/core\/admin\/platform-admins\/([^/]+)\/control\/([a-z-]+)(?:\/([^/]+)(?:\/(archive|decide))?)?$/.exec(path);
+    if(match&&idPattern.test(match[1])&&(!match[3]||idPattern.test(match[3]))){
+      const [,target,section,id,op]=match;
+      await delegation.controlTarget(user,target);
+      if(section==='access'&&!id&&method==='GET')return send(200,await delegation.controlAccess(user,target));
+      if(section==='config-requests'){
+        if(!id&&method==='GET')return send(200,await delegation.requests(user,url.searchParams.get('tenantId'),Number(url.searchParams.get('page')||0)));
+        if(id&&op==='decide'&&method==='POST')return send(200,await delegation.decideConfig(user,id,await body(req)));
+        fail('NOT_FOUND',404);
+      }
+      if(!id&&method==='GET'){const action=url.searchParams.get('action')||'view';if(!['view','export'].includes(action))fail('ACTION_DENIED',403);return send(200,await delegation.listRows(user,section,{action,page:Number(url.searchParams.get('page')||0),rootControl:true}));}
+      if(!id&&method==='POST'){if(section==='users'){if(passwordOps>=1)fail('TRY_LATER',429);passwordOps++;try{return send(201,await delegation.create(user,section,await body(req),{rootControl:true}));}finally{passwordOps--;}}return send(201,await delegation.create(user,section,await body(req),{rootControl:true}));}
+      if(id&&op==='archive'&&method==='POST')return send(200,await delegation.archive(user,section,id,await body(req),{rootControl:true}));
+      if(id&&!op&&method==='PATCH')return send(200,await delegation.edit(user,section,id,await body(req),{rootControl:true}));
+      fail('NOT_FOUND',404);
+    }
     if(path===root+'/platform-admin-schema'&&method==='GET')return send(200,delegation.schema(user));
     if(path===root+'/admin-templates'){
       if(method==='GET')return send(200,await delegation.templates(user,after));

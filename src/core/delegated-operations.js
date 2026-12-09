@@ -11,47 +11,48 @@ const id=x=>{if(typeof x!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(x
 const ordinaryRoles=['manager','staff','viewer'];
 const engineFields=['forms','reports','templates','notifications','accessPolicies','featureLimits'];
 function makeOperations(store,{clock,root,spec,filtersFor,matchesQuery,projectRow,activePolicy}){
- async function lock(tx,user){
+ async function lock(tx,user,rootControl=false){
   const actor=find(await tx.findUser(user._id));
   if(actor.revision!==user.revision)v.fail('AUTH_REQUIRED',401);
-  activePolicy(actor,clock());await tx.lockAdmin(actor._id,actor.revision);return actor;
+  if(rootControl){root(actor);await tx.lockAccount(actor._id,actor.revision);}else{activePolicy(actor,clock());await tx.lockAdmin(actor._id,actor.revision);}return actor;
  }
- async function permitted(tx,actor,section,action,recordId){
-  const {s,r,filter,memberProducts}=filtersFor(actor,section,action,{id:id(recordId),now:clock()});
+ async function permitted(tx,actor,section,action,recordId,rootControl=false){
+  const {s,r,filter,memberProducts}=filtersFor(actor,section,action,{id:id(recordId),now:clock(),rootControl});
   const [row]=await tx.scopedAdminRows(s.collection,filter,{skip:0,limit:1,memberProducts});
   return {row:find(row),r,filter,s};
  }
- async function parentScope(tx,actor,tenantId){return (await permitted(tx,actor,'clients','view',tenantId)).row;}
+ async function parentScope(tx,actor,tenantId,rootControl=false){return (await permitted(tx,actor,'clients','view',tenantId,rootControl)).row;}
  async function audit(tx,actor,action,row,tenantId=null){
   await tx.addAudit({_id:randomUUID(),actorId:actor._id,action,targetId:row._id,tenantId,productId:row.productId||null,createdAt:new Date()});
  }
- async function create(user,section,body){
+ async function create(user,section,body,{rootControl=false}={}){
+  if(rootControl)root(user);
   const s=spec(section);if(!s.create?.length)v.fail('ACTION_DENIED',403);
   // Check authority before expensive password derivation, and again inside the transaction.
-  filtersFor(user,section,'create',{now:clock()});v.object(body,s.create);
+  filtersFor(user,section,'create',{now:clock(),rootControl});v.object(body,s.create);
   if(!s.create.every(k=>Object.hasOwn(body,k)))v.fail('CREATE_FIELDS_REQUIRED');
   const passwordHash=section==='users'?await hashPassword(body.password):null;
   return store.atomic(async tx=>{
-   const actor=await lock(tx,user),{r,filter}=filtersFor(actor,section,'create',{now:clock()});
+   const actor=await lock(tx,user,rootControl),{r,filter}=filtersFor(actor,section,'create',{now:clock(),rootControl});
    if(!s.create.every(k=>r.createFields.includes(k)))v.fail('FIELD_DENIED',403);
    if(['selected','assigned','none'].includes(r.scope))v.fail('CREATE_SCOPE_DENIED',403);
    const base={_id:randomUUID(),revision:1,createdBy:actor._id,createdAt:new Date()};let row,tenantId=null;
    if(section==='users'){
-    if(actor.adminPolicy.productScope!=='all')v.fail('GLOBAL_USER_CREATE_REQUIRES_ALL_PRODUCTS',403);
+    if(!rootControl&&actor.adminPolicy.productScope!=='all')v.fail('GLOBAL_USER_CREATE_REQUIRES_ALL_PRODUCTS',403);
     row={...newUser({name:body.name,email:body.email,passwordHash}),...base};
    }else if(section==='plans'){
     const p=v.productId(body.productId);
     row={...base,productId:p,slug:v.slug(body.slug),name:v.str(body.name,1,120),features:v.flags(p,body.features),priceMinor:v.integer(body.priceMinor,0,1000000000),currency:v.currency(body.currency),interval:v.choice(body.interval,['month','year','custom']),status:'active'};
    }else if(section==='clients'){
-    const p=v.productId(body.productId),owner=(await permitted(tx,actor,'users','view',body.ownerUserId)).row,plan=(await permitted(tx,actor,'plans','view',body.planId)).row;
+    const p=v.productId(body.productId),owner=(await permitted(tx,actor,'users','view',body.ownerUserId,rootControl)).row,plan=(await permitted(tx,actor,'plans','view',body.planId,rootControl)).row;
     if(owner.platformRole!=='user'||owner.status!=='active'||plan.status!=='active'||plan.productId!==p)v.fail('INVALID_REFERENCE');
     row={...base,id:base._id,productId:p,slug:v.slug(body.slug),name:v.str(body.name,1,120),status:'active',planId:plan._id,planRevision:plan.revision,planFeatures:plan.features,subscription:v.subscription(body.subscription),settings:{},roles:{},featureOverrides:{}};tenantId=row._id;
    }else if(section==='members'){
-    const t=await parentScope(tx,actor,body.tenantId),account=(await permitted(tx,actor,'users','view',body.userId)).row;
+    const t=await parentScope(tx,actor,body.tenantId,rootControl),account=(await permitted(tx,actor,'users','view',body.userId,rootControl)).row;
     if(t.status!=='active'||account.platformRole!=='user'||account.status!=='active')v.fail('INVALID_REFERENCE');
-    tenantId=t._id;row={...base,tenantId,productId:t.productId,userId:account._id,role:v.choice(body.role,ordinaryRoles),status:'active'};
+    tenantId=t._id;row={...base,tenantId,productId:t.productId,userId:account._id,role:v.choice(body.role,rootControl?[...v.baseRoles,...Object.keys(t.roles||{})]:ordinaryRoles),status:'active'};
    }else if(section==='domains'){
-    const t=await parentScope(tx,actor,body.tenantId),hostname=v.hostname(body.hostname);
+    const t=await parentScope(tx,actor,body.tenantId,rootControl),hostname=v.hostname(body.hostname);
     if(['saryuit.com','www.saryuit.com','server.saryuit.com','admin.saryuit.com'].includes(hostname))v.fail('RESERVED_DOMAIN');
     tenantId=t._id;row={...base,tenantId,productId:t.productId,hostname,status:'pending_verification',verification:challenge(hostname)};
    }else v.fail('ACTION_DENIED',403);
@@ -64,26 +65,28 @@ function makeOperations(store,{clock,root,spec,filtersFor,matchesQuery,projectRo
    }
    if(section==='members'){const t=find(await tx.findTenant(tenantId));await tx.updateTenant(tenantId,t.revision,{updatedAt:new Date()});await tx.createMembership(row);}
    if(section==='domains')await tx.createDomain(row);
-   await audit(tx,actor,'delegated.'+section+'.created',row,tenantId);return projectRow(section,row,r);
+   await audit(tx,actor,(rootControl?'superadmin.control.':'delegated.')+section+'.created',row,tenantId);return projectRow(section,row,r);
   });
  }
- async function archive(user,section,recordId,body){
+ async function archive(user,section,recordId,body,{rootControl=false}={}){
+  if(rootControl)root(user);
   v.object(body,['revision']);const expected=rev(body.revision);
   return store.atomic(async tx=>{
-   const actor=await lock(tx,user),{row,r}=await permitted(tx,actor,section,'archive',recordId);
+   const actor=await lock(tx,user,rootControl),{row,r}=await permitted(tx,actor,section,'archive',recordId,rootControl);
    if(row.revision!==expected)v.fail('REVISION_CONFLICT',409);
    const updatedAt=new Date();let next,tenantId=null;
    if(section==='clients'){next=await tx.updateTenant(row._id,expected,{status:'suspended',updatedAt});tenantId=row._id;}
    else if(section==='plans')next=await tx.updatePlan(row._id,expected,{status:'archived',updatedAt});
    else if(section==='users'){
-    if(actor.adminPolicy.productScope!=='all'||(await tx.listMemberships(row._id)).length)v.fail('USER_HAS_ACTIVE_MEMBERSHIPS',409);
+    if(!rootControl&&actor.adminPolicy.productScope!=='all'||(await tx.listMemberships(row._id)).length)v.fail('USER_HAS_ACTIVE_MEMBERSHIPS',409);
     next=await tx.updateUser(row._id,expected,{status:'disabled',updatedAt});await tx.revokeUserSessions(row._id);
    }else if(section==='members'){
-    if(['owner','admin'].includes(row.role))v.fail('PROTECTED_MEMBER',403);
-    const t=await parentScope(tx,actor,row.tenantId);tenantId=t._id;
+    if(!rootControl&&['owner','admin'].includes(row.role))v.fail('PROTECTED_MEMBER',403);
+    const t=await parentScope(tx,actor,row.tenantId,rootControl);tenantId=t._id;
+    if(row.role==='owner'&&row.status==='active'&&await tx.countRole(t._id,'owner')<=1)v.fail('LAST_OWNER',409);
     await tx.updateTenant(t._id,t.revision,{updatedAt});next=await tx.updateMembership(row._id,expected,{status:'disabled',updatedAt});
    }else v.fail('ACTION_DENIED',403);
-   await audit(tx,actor,'delegated.'+section+'.archived',row,tenantId);
+   await audit(tx,actor,(rootControl?'superadmin.control.':'delegated.')+section+'.archived',row,tenantId);
    // An archived row may leave the actor's view scope; no row payload is returned.
    return {status:'archived'};
   });
@@ -155,6 +158,6 @@ function makeOperations(store,{clock,root,spec,filtersFor,matchesQuery,projectRo
    await audit(tx,user,templateId?'admin_template.updated':'admin_template.created',t);return t;
   });
  }
- return {parentScope,create,archive,requestConfig,requests,decideConfig,templates,saveTemplate};
+ return {parentScope,create,archive,requestConfig,requests,decideConfig,templates,saveTemplate,configChanges,ensureRoles};
 }
 module.exports={makeOperations};
