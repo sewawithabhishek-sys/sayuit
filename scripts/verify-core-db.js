@@ -14,7 +14,7 @@ const {tenantCollection}=require('../src/core/tenant-store');
   const prefix='st_'+randomUUID().replace(/-/g,'').slice(0,24);
   const core=prefix+'_core',restaurant=prefix+'_restaurant';
   const client=new MongoClient(process.env.MONGO_URI,{maxPoolSize:4,serverSelectionTimeoutMS:10000});
-  const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events','config_versions','config_drafts','form_records','workflow_runs','notification_events'];
+  const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events','config_versions','config_drafts','form_records','workflow_runs','notification_events','module_registry','attachments'];
   for(const name of [core,restaurant])assert.ok(Buffer.byteLength(name)<=38,'Atlas test database name too long');
   let completed=false,primaryError;
   try{
@@ -83,7 +83,28 @@ const {tenantCollection}=require('../src/core/tenant-store');
     assert.ok(submissions.some(x=>x.status==='fulfilled'));assert.equal(await db.collection('form_records').countDocuments({tenantId:demoId,requestId:'concurrent-duplicate'}),1);
     const report=await runtime.report(demoOwner,demoId,{module:'billing',key:'summary'});assert.equal(report.rows.length,4);assert.equal(report.totals.amount,1880);
     await assert.rejects(demoActor(store,admin,demoId,'demo-user-school-1-owner'),/DEMO_MEMBER_REQUIRED/);
-    console.log('ATLAS_DEMO_SEED_RUNTIME_AND_IDEMPOTENCY_OK');completed=true;
+    console.log('ATLAS_DEMO_SEED_RUNTIME_AND_IDEMPOTENCY_OK');
+    const generic=await service.registerModule(admin,'restaurant',{key:'generic_requests',label:'Generic requests',dependencies:['billing']});
+    assert.equal(generic.kind,'generic');await store.init();
+    assert.deepEqual(require('../src/core/catalog').product('restaurant').features.generic_requests,['billing']);
+    const current=await service.tenant(admin,demoId),settings=structuredClone(current.settings);
+    settings.engine.forms[0].fields.push({key:'attachment',label:'Attachment',type:'file',required:false});
+    settings.engine.forms.push({key:'generic',module:'generic_requests',label:'Generic request',enabled:true,fields:[{key:'reference',label:'Reference',type:'text',required:true}]});
+    settings.engine.notifications[0].sandboxFailOnce=true;
+    await service.updateTenant(admin,demoId,{revision:current.revision,settings,featureOverrides:{...current.featureOverrides,generic_requests:true}});
+    const file=Buffer.from('%PDF-1.4\nIsolated Atlas fixture').toString('base64');
+    const attach=await runtime.uploadAttachment(demoOwner,demoId,{module:'billing',formKey:'request',fieldKey:'attachment',branch:'main',requestId:'atlas-file',name:'fixture.pdf',mime:'application/pdf',data:file});
+    const linked=await runtime.submit(demoOwner,demoId,{module:'billing',formKey:'request',branch:'main',requestId:'atlas-file-submit',values:{reference:'FILE-TEST',amount:10,attachment:attach.id}});
+    assert.equal((await runtime.getAttachment(demoOwner,demoId,{id:attach.id})).data,file);
+    assert.equal((await db.collection('attachments').findOne({_id:attach.id})).linkedRecordId,linked._id);
+    const notice=(await runtime.notifications(demoOwner,demoId,{module:'billing'})).find(n=>n.status==='failed');
+    assert.ok(notice);const retried=await runtime.retryNotification(demoOwner,demoId,notice._id,{revision:notice.revision,requestId:'atlas-retry'});
+    assert.equal(retried.status,'sandbox');assert.equal(retried.attempts,2);
+    assert.equal((await runtime.submit(demoOwner,demoId,{module:'generic_requests',formKey:'generic',requestId:'atlas-generic',values:{reference:'GENERIC-TEST'}})).state,'accepted');
+    let txt=[];const domains=makeService(store,{resolveTxt:async()=>txt});
+    const domain=await domains.addDomain(admin,demoId,{hostname:'atlas-fixture.example.test'});txt=[[domain.verification.value]];
+    assert.equal((await domains.verifyDomain(admin,demoId,domain._id)).status,'verified');
+    console.log('ATLAS_REGISTRY_ATTACHMENT_AND_SANDBOX_RETRY_OK');completed=true;
   }catch(e){
     primaryError=e;console.error('Atlas test failed before cleanup:',e.name,e.code||'', e.name==='AssertionError'?e.message:'');throw e;
   }finally{

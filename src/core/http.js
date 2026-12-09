@@ -4,11 +4,12 @@ const {makeAuth,makeLimiter,userView}=require('./auth');
 const {makeService}=require('./service');
 const {makeRuntime,demoActor}=require('./runtime');
 const MAX_BODY=32768;
-async function body(req){
+const {ATTACHMENT_BODY}=require('./attachments');
+async function body(req,max=MAX_BODY){
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))fail('JSON_REQUIRED',415);
-  if(Number(req.headers['content-length'])>MAX_BODY)fail('BODY_TOO_LARGE',413);
+  if(Number(req.headers['content-length'])>max)fail('BODY_TOO_LARGE',413);
   const chunks=[];let n=0;
-  for await(const chunk of req){n+=chunk.length;if(n>MAX_BODY)fail('BODY_TOO_LARGE',413);chunks.push(chunk);}
+  for await(const chunk of req){n+=chunk.length;if(n>max)fail('BODY_TOO_LARGE',413);chunks.push(chunk);}
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{fail('INVALID_JSON');}
 }
 function bearer(req){const match=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'');if(!match)fail('AUTH_REQUIRED',401);return match[1];}
@@ -36,23 +37,28 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
     if(path==='/api/v1/core/my-tenants'&&method==='GET')return send(200,await service.myTenants(user));
     let match=/^\/api\/v1\/core\/tenants\/([^/]+)\/config$/.exec(path);
     if(match&&method==='GET'){if(!idPattern.test(match[1]))fail('NOT_FOUND',404);return send(200,await service.tenantConfig(user,match[1]));}
-    match=/^\/api\/v1\/core\/tenants\/([^/]+)\/runtime\/(definitions|forms|workflows|reports|templates|notifications)(?:\/([^/]+)\/decide)?$/.exec(path);
+    match=/^\/api\/v1\/core\/tenants\/([^/]+)\/runtime\/(definitions|forms|workflows|reports|templates|notifications|attachments)(?:\/([^/]+)\/(decide|retry))?$/.exec(path);
     if(match&&idPattern.test(match[1])&&(!match[3]||idPattern.test(match[3]))){
-      const [,id,op,rid]=match,q=Object.fromEntries(url.searchParams);
+      const [,id,op,rid,action]=match,q=Object.fromEntries(url.searchParams);
       if(op==='definitions'&&!rid&&method==='GET')return send(200,await runtime.definitions(user,id));
       if(op==='forms'&&!rid&&method==='GET')return send(200,await runtime.records(user,id,q));
       if(op==='forms'&&!rid&&method==='POST')return send(200,await runtime.submit(user,id,await body(req)));
       if(op==='workflows'&&!rid&&method==='GET')return send(200,await runtime.workflows(user,id,q));
       if(op==='workflows'&&!rid&&method==='POST')return send(200,await runtime.start(user,id,await body(req)));
-      if(op==='workflows'&&rid&&method==='POST')return send(200,await runtime.decide(user,id,rid,await body(req)));
+      if(op==='workflows'&&rid&&action==='decide'&&method==='POST')return send(200,await runtime.decide(user,id,rid,await body(req)));
       if(op==='reports'&&!rid&&method==='POST')return send(200,await runtime.report(user,id,await body(req)));
       if(op==='templates'&&!rid&&method==='POST')return send(200,await runtime.render(user,id,await body(req)));
       if(op==='notifications'&&!rid&&method==='GET')return send(200,await runtime.notifications(user,id,q));
+      if(op==='notifications'&&rid&&action==='retry'&&method==='POST')return send(200,await runtime.retryNotification(user,id,rid,await body(req)));
+      if(op==='attachments'&&!rid&&method==='POST')return send(201,await runtime.uploadAttachment(user,id,await body(req,ATTACHMENT_BODY)));
+      if(op==='attachments'&&!rid&&method==='GET')return send(200,await runtime.getAttachment(user,id,q));
     }
     if(user.platformRole!=='superadmin')fail('FORBIDDEN',403);
     const root='/api/v1/core/admin';
     const after=url.searchParams.get('after')||undefined;if(after&&!idPattern.test(after))fail('INVALID_CURSOR');
     if(path===root+'/products'&&method==='GET')return send(200,service.products(user));
+    match=/^\/api\/v1\/core\/admin\/products\/([^/]+)\/modules$/.exec(path);
+    if(match&&idPattern.test(match[1])&&method==='POST')return send(201,await service.registerModule(user,match[1],await body(req)));
     if(path===root+'/users'&&method==='GET')return send(200,await service.users(user,after));
     if(path===root+'/users'&&method==='POST'){
       if(passwordOps>=1)fail('TRY_LATER',429);passwordOps++;
@@ -79,6 +85,11 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
       if(sub==='domains'&&!memberId&&method==='GET')return send(200,await service.domains(user,tenantId));
       if(sub==='domains'&&!memberId&&method==='POST')return send(201,await service.addDomain(user,tenantId,await body(req)));
     }
+    match=/^\/api\/v1\/core\/admin\/tenants\/([^/]+)\/domains\/([^/]+)\/(challenge|verify)$/.exec(path);
+    if(match&&idPattern.test(match[1])&&idPattern.test(match[2])&&method==='POST'){
+      require('./validation').object(await body(req),[]);
+      return send(200,await (match[3]==='challenge'?service.issueDomainChallenge:service.verifyDomain)(user,match[1],match[2]));
+    }
     match=/^\/api\/v1\/core\/admin\/tenants\/([^/]+)\/config\/(draft|history|publish|rollback|preview-rules)$/.exec(path);
     if(match&&idPattern.test(match[1])){
       const [,tenantId,op]=match;
@@ -89,10 +100,10 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
       if(op==='rollback'&&method==='POST')return send(200,await service.rollbackConfig(user,tenantId,await body(req)));
       if(op==='preview-rules'&&method==='POST')return send(200,await service.previewRules(user,tenantId,await body(req)));
     }
-    match=/^\/api\/v1\/core\/admin\/tenants\/([^/]+)\/demo-runtime\/(definitions|forms|workflows|reports|templates|notifications)(?:\/([^/]+)\/decide)?$/.exec(path);
+    match=/^\/api\/v1\/core\/admin\/tenants\/([^/]+)\/demo-runtime\/(definitions|forms|workflows|reports|templates|notifications|attachments)(?:\/([^/]+)\/(decide|retry))?$/.exec(path);
     if(match&&idPattern.test(match[1])&&(!match[3]||idPattern.test(match[3]))){
-      const [,id,op,rid]=match,q=Object.fromEntries(url.searchParams);
-      const envelope=method==='POST'?await body(req):null;
+      const [,id,op,rid,action]=match,q=Object.fromEntries(url.searchParams);
+      const envelope=method==='POST'?await body(req,op==='attachments'?ATTACHMENT_BODY:MAX_BODY):null;
       if(envelope)require('./validation').object(envelope,['as','payload']);
       const as=envelope?envelope.as:q.as;if(!idPattern.test(as||''))fail('INVALID_DEMO_MEMBER');
       const actor=await demoActor(store,user,id,as),payload=envelope?.payload;
@@ -101,10 +112,13 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
       if(op==='forms'&&!rid&&method==='POST')return send(200,await runtime.submit(actor,id,payload));
       if(op==='workflows'&&!rid&&method==='GET')return send(200,await runtime.workflows(actor,id,q));
       if(op==='workflows'&&!rid&&method==='POST')return send(200,await runtime.start(actor,id,payload));
-      if(op==='workflows'&&rid&&method==='POST')return send(200,await runtime.decide(actor,id,rid,payload));
+      if(op==='workflows'&&rid&&action==='decide'&&method==='POST')return send(200,await runtime.decide(actor,id,rid,payload));
       if(op==='reports'&&!rid&&method==='POST')return send(200,await runtime.report(actor,id,payload));
       if(op==='templates'&&!rid&&method==='POST')return send(200,await runtime.render(actor,id,payload));
       if(op==='notifications'&&!rid&&method==='GET')return send(200,await runtime.notifications(actor,id,q));
+      if(op==='notifications'&&rid&&action==='retry'&&method==='POST')return send(200,await runtime.retryNotification(actor,id,rid,payload));
+      if(op==='attachments'&&!rid&&method==='POST')return send(201,await runtime.uploadAttachment(actor,id,payload));
+      if(op==='attachments'&&!rid&&method==='GET')return send(200,await runtime.getAttachment(actor,id,q));
     }
     if(path===root+'/audit'&&method==='GET')return send(200,await service.audit(user,after));
     fail('NOT_FOUND',404);

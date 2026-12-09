@@ -1,6 +1,7 @@
 'use strict';
 const {ensureCoreIndexes}=require('./tenant-store');
 const {CoreError}=require('./validation');
+const {loadModules}=require('./catalog');
 async function initIndexes(db){
   await ensureCoreIndexes(db);
   await db.collection('users').createIndex({email:1},{unique:true,name:'unique_email'});
@@ -15,6 +16,9 @@ async function initIndexes(db){
   await db.collection('form_records').createIndex({tenantId:1,module:1,formKey:1,_id:1},{name:'tenant_module_forms'});
   await db.collection('workflow_runs').createIndex({tenantId:1,module:1,_id:1},{name:'tenant_workflows'});
   await db.collection('notification_events').createIndex({tenantId:1,module:1,recipientRole:1,_id:1},{name:'tenant_notifications'});
+  await db.collection('module_registry').createIndex({productId:1,key:1},{unique:true,name:'product_module_key'});
+  await db.collection('attachments').createIndex({tenantId:1},{name:'tenant_attachment_quota'});
+  await db.collection('attachments').createIndex({expiresAt:1},{expireAfterSeconds:0,name:'unlinked_attachment_ttl'});
 }
 function mongoStore(client,dbName='saryuit_core',session){
   const db=client.db(dbName),c=n=>db.collection(n),o=session?{session}:{};
@@ -33,7 +37,7 @@ function mongoStore(client,dbName='saryuit_core',session){
   };
   const runtimeUpdate=async(n,tenantId,id,revision,changes)=>{const d=await c(n).findOneAndUpdate({_id:id,tenantId,revision},{$set:changes,$inc:{revision:1}},{...o,returnDocument:'after'});if(!d)throw new CoreError(409,'REVISION_CONFLICT');return d;};
   return {
-    init:()=>initIndexes(db),
+    async init(){await initIndexes(db);loadModules(await c('module_registry').find({}).limit(271).toArray());},
     async atomic(fn){if(session)return fn(this);return client.withSession(s=>s.withTransaction(()=>fn(mongoStore(client,dbName,s))));},
     findUserByEmail:email=>c('users').findOne({email},o),findUser:id=>byId('users',id),
     createUser:doc=>insert('users',doc),
@@ -54,6 +58,9 @@ function mongoStore(client,dbName='saryuit_core',session){
     createMembership:doc=>insert('memberships',doc),
     updateMembership:(id,revision,changes)=>update('memberships',id,revision,changes),
     createDomain:doc=>insert('domains',doc),listDomains:tenantId=>list('domains',{tenantId}),
+    findDomain:(tenantId,id)=>c('domains').findOne({_id:id,tenantId},o),
+    async updateDomain(tenantId,id,expected,changes){const d=await c('domains').findOneAndUpdate({_id:id,tenantId,...(expected?{'verification.value':expected}:{verification:{$exists:false}})},{$set:changes},{...o,returnDocument:'after'});if(!d)throw new CoreError(409,'DOMAIN_VERIFICATION_CONFLICT');return d;},
+    createRegistryModule:doc=>insert('module_registry',doc),
     rememberConfig:doc=>c('config_versions').updateOne({_id:doc._id},{$setOnInsert:doc},{...o,upsert:true}),
     listConfigVersions:(tenantId,before)=>c('config_versions').find({tenantId,...(before?{tenantRevision:{$lt:before}}:{})},o).sort({tenantRevision:-1}).limit(20).toArray(),
     findConfigVersion:(tenantId,r)=>c('config_versions').findOne({tenantId,tenantRevision:r},o),
@@ -69,6 +76,10 @@ function mongoStore(client,dbName='saryuit_core',session){
     listWorkflowRuns:(id,module,q)=>list('workflow_runs',runtimeFilter(id,module,q),q.limit),
     updateWorkflowRun:(id,rid,revision,changes)=>runtimeUpdate('workflow_runs',id,rid,revision,changes),
     createNotification:doc=>insert('notification_events',doc),listNotifications:(id,module,q)=>list('notification_events',runtimeFilter(id,module,q),q.limit),
+    findNotification:(id,nid)=>c('notification_events').findOne({_id:nid,tenantId:id},o),updateNotification:(id,nid,revision,changes)=>runtimeUpdate('notification_events',id,nid,revision,changes),
+    createAttachment:doc=>insert('attachments',doc),findAttachment:(id,aid)=>c('attachments').findOne({_id:aid,tenantId:id},o),
+    async attachmentBytes(id){const rows=await c('attachments').aggregate([{$match:{tenantId:id}},{$group:{_id:null,total:{$sum:'$size'}}}],o).toArray();return rows[0]?.total||0;},
+    async claimAttachment(id,aid,recordId){const d=await c('attachments').findOneAndUpdate({_id:aid,tenantId:id,linkedRecordId:null,expiresAt:{$gt:new Date()}},{$set:{linkedRecordId:recordId,linkedAt:new Date()},$unset:{expiresAt:''}},{...o,returnDocument:'after'});if(!d)throw new CoreError(409,'ATTACHMENT_CONFLICT');return d;},
     addAudit:doc=>insert('audit_events',doc),
     listAudit:(after)=>list('audit_events',after?{_id:{$gt:after}}:{})
   };

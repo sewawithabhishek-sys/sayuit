@@ -6,6 +6,8 @@ const {beginWorkflow,advanceWorkflow}=require('./customization');
 const {validateValues,renderText}=require('./v2-definitions');
 const {evaluateRules}=require('./rules');
 const {resolveFeatures}=require('./catalog');
+const {TENANT_LIMIT,decodeAttachment,attachmentId,metadata}=require('./attachments');
+const {attemptDelivery}=require('./notification-adapters');
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const object=(x,keys)=>v.object(x,keys);
 const find=x=>{if(!x)v.fail('NOT_FOUND',404);return x;};
@@ -63,7 +65,8 @@ function makeRuntime(store){
    const recipientPolicy=policy(t,n.recipientRole,module);
    if(recipientPolicy.branches&&!recipientPolicy.branches.includes(branch))continue;
    const visible=r?cleanRecord(r,recipientPolicy):null;
-   await tx.createNotification({_id:id,tenantId:t._id,productId:t.productId,module,branch,source,event,channel:n.channel,recipientRole:n.recipientRole,body:renderText(n.body,templateContext(t,user,visible,event,flow)),status:n.channel==='in_app'?'available':'sandbox',attempts:0,createdAt:new Date()});
+   const result=attemptDelivery(n.channel,{demo:t.demo===true,failOnce:n.sandboxFailOnce===true,attempt:1});
+   await tx.createNotification({_id:id,tenantId:t._id,productId:t.productId,module,branch,source,event,channel:n.channel,recipientRole:n.recipientRole,body:renderText(n.body,templateContext(t,user,visible,event,flow)),status:result.status,adapter:result.adapter,attempts:1,history:[result],revision:1,createdAt:new Date()});
   }
  }
  async function newWorkflow(tx,t,user,scope,key,branch,id,sourceRecordId,requestHash){
@@ -91,6 +94,11 @@ function makeRuntime(store){
    const values=validateValues(f,body.values,{allowedFields:p.writeFields});
    const limit=t.settings?.engine?.featureLimits?.[module];
    if(limit!==undefined&&await tx.countFormRecords(id,module)>=limit)v.fail('FEATURE_QUOTA_EXCEEDED',409);
+   for(const field of f.fields){if(field.type!=='file'||!Object.hasOwn(values,field.key))continue;
+    const a=await tx.findAttachment(id,attachmentId(values[field.key]));
+    if(!a||a.module!==module||a.formKey!==key||a.fieldKey!==field.key||a.branch!==branch||a.createdBy!==user._id||a.linkedRecordId!==null||!a.expiresAt||new Date(a.expiresAt)<=new Date())v.fail('ATTACHMENT_DENIED',403);
+    await tx.claimAttachment(id,a._id,rowId);
+   }
    const actions=evaluateRules(t.settings?.businessRules||[],module,values);
    if(actions.some(a=>a.type==='restrict'))v.fail('BUSINESS_RULE_RESTRICTION',409);
    const keys=[...new Set(actions.filter(a=>a.type==='require_approval').map(a=>a.value))];
@@ -167,11 +175,47 @@ function makeRuntime(store){
   const r=find(await store.findFormRecord(id,recordId));if(r.module!==module)v.fail('NOT_FOUND',404);demand(p,'branches',r.branch);
   return {type:tpl.type,label:tpl.label,reference:tpl.numberPrefix+'-'+r._id.slice(0,12),text:renderText(tpl.body,templateContext(t,user,cleanRecord(r,p),'preview',null)),preview:true};
  }
+ async function uploadAttachment(user,id,body){
+  object(body,['module','formKey','fieldKey','branch','requestId','name','mime','data']);
+  const module=v.slug(body.module),formKey=v.slug(body.formKey),fieldKey=v.slug(body.fieldKey),branch=branchOf(body.branch),requestId=v.slug(body.requestId),file=decodeAttachment(body),aid=digest([id,'attachment',module,formKey,fieldKey,requestId]);
+  return store.atomic(async tx=>{
+   const {t,p}=await context(tx,user,id,module,'form.submit','feature.write',branch);
+   demand(p,'writeFields',fieldKey);
+   const f=form(t,module,formKey);if(!f.fields.some(x=>x.key===fieldKey&&x.type==='file'))v.fail('ATTACHMENT_FIELD_REQUIRED');
+   const existing=await tx.findAttachment(id,aid);
+   if(existing){if(existing.createdBy!==user._id||existing.branch!==branch||existing.contentHash!==file.contentHash||existing.name!==file.name||existing.mime!==file.mime)v.fail('IDEMPOTENCY_CONFLICT',409);if(existing.expiresAt&&new Date(existing.expiresAt)<=new Date())v.fail('ATTACHMENT_EXPIRED',409);return metadata(existing);}
+   await lock(tx,t);
+   if(await tx.attachmentBytes(id)+file.size>TENANT_LIMIT)v.fail('ATTACHMENT_QUOTA_EXCEEDED',409);
+   const a={_id:aid,tenantId:id,productId:t.productId,module,formKey,fieldKey,branch,createdBy:user._id,...file,linkedRecordId:null,expiresAt:new Date(Date.now()+86400000),createdAt:new Date()};
+   await tx.createAttachment(a);await audit(tx,t,user,'attachment.uploaded',aid);return metadata(a);
+  });
+ }
+ async function getAttachment(user,id,query){
+  const a=find(await store.findAttachment(id,attachmentId(query.id)));
+  const {p}=await context(store,user,id,a.module,'form.read','feature.read',a.branch);demand(p,'readFields',a.fieldKey);
+  if(a.linkedRecordId){const r=find(await store.findFormRecord(id,a.linkedRecordId));if(r.module!==a.module||r.branch!==a.branch||r.values?.[a.fieldKey]!==a._id)v.fail('ATTACHMENT_DENIED',403);}
+  else if(a.createdBy!==user._id||!a.expiresAt||new Date(a.expiresAt)<=new Date())v.fail('ATTACHMENT_DENIED',403);
+  return {...metadata(a),data:a.data};
+ }
+ async function retryNotification(user,id,nid,body){
+  object(body,['revision','requestId']);const expected=revision(body.revision),requestId=v.slug(body.requestId);
+  return store.atomic(async tx=>{
+   const n=find(await tx.findNotification(id,nid));const {t,m}=await context(tx,user,id,n.module,'notification.retry','feature.write',n.branch);
+   if(n.recipientRole!==m.role)v.fail('NOTIFICATION_ROLE_REQUIRED',403);
+   const previous=(n.history||[]).find(h=>h.requestId===requestId);
+   if(previous){if(previous.actorId!==user._id||previous.expectedRevision!==expected)v.fail('IDEMPOTENCY_CONFLICT',409);return n;}
+   if(n.revision!==expected||n.status!=='failed'||n.attempts>=3||!String(n.adapter||'').startsWith('sandbox_'))v.fail('NOTIFICATION_RETRY_CONFLICT',409);
+   await lock(tx,t);
+   const result={...attemptDelivery(n.channel,{demo:t.demo===true,failOnce:false,attempt:n.attempts+1}),actorId:user._id,requestId,expectedRevision:expected};
+   const next=await tx.updateNotification(id,nid,expected,{status:result.status,adapter:result.adapter,attempts:result.attempt,history:[...n.history,result],updatedAt:new Date()});
+   await audit(tx,t,user,'notification.retried',nid);return next;
+  });
+ }
  async function notifications(user,id,query){
   const module=v.slug(query.module),branch=query.branch?branchOf(query.branch):undefined;
   const {m,p}=await context(store,user,id,module,'notification.read','feature.read',branch);
   return store.listNotifications(id,module,{branch,branches:p.branches,recipientRole:m.role,after:query.after?v.str(query.after,1,128):undefined,limit:100});
  }
- return {definitions,submit,records,start,decide,workflows,report,render,notifications};
+ return {definitions,submit,records,start,decide,workflows,report,render,notifications,retryNotification,uploadAttachment,getAttachment};
 }
 module.exports={makeRuntime,demoActor,policy,reportData,csvEscape};

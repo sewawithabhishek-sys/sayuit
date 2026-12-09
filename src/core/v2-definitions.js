@@ -3,7 +3,7 @@
 const v=require('./validation');
 const {product}=require('./catalog');
 const {validateCondition,matches}=require('./rules');
-const ACTIONS=['form.read','form.submit','workflow.read','workflow.start','workflow.decide','report.run','template.render','notification.read'];
+const ACTIONS=['form.read','form.submit','workflow.read','workflow.start','workflow.decide','report.run','template.render','notification.read','notification.retry'];
 const FIELD_TYPES=['text','number','date','select','boolean','email','file'];
 const EVENTS=['form.submitted','workflow.started','workflow.approved','workflow.rejected'];
 const CHANNELS=['in_app','email','sms','whatsapp'];
@@ -22,9 +22,7 @@ function cleanValue(f,x){
  else if(f.type==='boolean')ok=typeof x==='boolean';
  else if(f.type==='select')ok=f.options.includes(x);
  else if(f.type==='date')ok=typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
- // File field only references an existing opaque attachment id. Binary upload and ownership
- // verification must be supplied by a product's trusted storage adapter; generic runtime rejects it.
- else if(f.type==='file')v.fail('FILE_STORAGE_NOT_CONFIGURED',409);
+ else if(f.type==='file')ok=typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
  if(!ok)v.fail('INVALID_FIELD_VALUE');
  return x;
 }
@@ -35,7 +33,7 @@ function fields(x){
   if(type==='text'||type==='email'){out.minLength=v.integer(f.minLength??0,0,500);out.maxLength=v.integer(f.maxLength??(type==='email'?254:500),1,500);if(out.minLength>out.maxLength)v.fail('INVALID_FIELD_RANGE');}
   if(type==='number'){out.min=f.min??-1000000000;out.max=f.max??1000000000;if(!Number.isFinite(out.min)||!Number.isFinite(out.max)||out.min>out.max||Math.abs(out.min)>1e12||Math.abs(out.max)>1e12)v.fail('INVALID_FIELD_RANGE');}
   if(type==='select')out.options=[...new Set(arr(f.options,1,30).map(x=>v.str(x,1,80)))];
-  if(Object.hasOwn(f,'defaultValue')){const d=cleanValue(out,f.defaultValue);if(d!==undefined)out.defaultValue=d;}
+  if(Object.hasOwn(f,'defaultValue')){if(type==='file')v.fail('FILE_DEFAULT_NOT_ALLOWED');const d=cleanValue(out,f.defaultValue);if(d!==undefined)out.defaultValue=d;}
   if(Object.hasOwn(f,'visibleWhen'))out.visibleWhen=validateCondition(f.visibleWhen);
   return out;
  }),f=>f.key);
@@ -96,8 +94,8 @@ function validateTemplates(p,x){return unique(arr(x,0,20).map(t=>{
  return {key:v.slug(t.key),module:moduleId(p,t.module),label:v.str(t.label,1,80),type:v.choice(t.type,['invoice','receipt','certificate','email']),body:templateText(t.body),numberPrefix:t.numberPrefix?v.slug(t.numberPrefix):'doc'};
  }),t=>t.key);}
 function validateNotifications(p,x){return unique(arr(x,0,20).map(n=>{
- v.object(n,['key','module','label','enabled','event','channel','recipientRole','body']);
- return {key:v.slug(n.key),module:moduleId(p,n.module),label:v.str(n.label,1,80),enabled:bool(n.enabled),event:v.choice(n.event,EVENTS),channel:v.choice(n.channel,CHANNELS),recipientRole:v.slug(n.recipientRole),body:templateText(n.body,1000)};
+ v.object(n,['key','module','label','enabled','event','channel','recipientRole','body','sandboxFailOnce']);
+ return {key:v.slug(n.key),module:moduleId(p,n.module),label:v.str(n.label,1,80),enabled:bool(n.enabled),event:v.choice(n.event,EVENTS),channel:v.choice(n.channel,CHANNELS),recipientRole:v.slug(n.recipientRole),body:templateText(n.body,1000),...(Object.hasOwn(n,'sandboxFailOnce')?{sandboxFailOnce:bool(n.sandboxFailOnce)}:{})};
  }),n=>n.key);}
 function validateExtensions(p,x){
  v.object(x,['forms','accessPolicies','featureLimits','reports','templates','notifications']);

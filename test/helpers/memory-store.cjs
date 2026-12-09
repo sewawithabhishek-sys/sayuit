@@ -2,7 +2,7 @@
 // In-memory contract double. Does not replace real MongoDB transaction/concurrency tests.
 const {CoreError}=require('../../src/core/validation');
 function memoryStore(){
-  let data={users:[],sessions:[],plans:[],tenants:[],memberships:[],domains:[],audit:[],versions:[],drafts:[],formRecords:[],workflowRuns:[],notifications:[]};
+  let data={users:[],sessions:[],plans:[],tenants:[],memberships:[],domains:[],audit:[],versions:[],drafts:[],formRecords:[],workflowRuns:[],notifications:[],registry:[],attachments:[]};
   const clone=x=>structuredClone(x);
   const find=(n,id)=>clone(data[n].find(x=>x._id===id)||null);
   const select=(n,p=()=>true)=>clone(data[n].filter(p));
@@ -35,6 +35,9 @@ function memoryStore(){
     async countRole(id,role){return data.memberships.filter(x=>x.tenantId===id&&x.role===role&&x.status==='active').length;},
     async createMembership(x){return insert('memberships',x,['tenantId','userId']);},async updateMembership(id,r,c){return update('memberships',id,r,c);},
     async createDomain(x){return insert('domains',x,['hostname']);},async listDomains(id){return select('domains',x=>x.tenantId===id);},
+    async findDomain(id,rid){return select('domains',x=>x.tenantId===id&&x._id===rid)[0]||null;},
+    async updateDomain(id,rid,expected,changes){const d=data.domains.find(x=>x._id===rid&&x.tenantId===id&&(expected?x.verification?.value===expected:!x.verification));if(!d)throw new CoreError(409,'DOMAIN_VERIFICATION_CONFLICT');Object.assign(d,clone(changes));return clone(d);},
+    async createRegistryModule(x){return insert('registry',x,['productId','key']);},
     async rememberConfig(x){if(!data.versions.some(y=>y._id===x._id))return insert('versions',x);},
     async listConfigVersions(id,before){return select('versions',x=>x.tenantId===id&&(!before||x.tenantRevision<before)).sort((a,b)=>b.tenantRevision-a.tenantRevision).slice(0,20);},
     async findConfigVersion(id,r){return select('versions',x=>x.tenantId===id&&x.tenantRevision===r)[0]||null;},
@@ -44,7 +47,8 @@ function memoryStore(){
     async lockRuntime(id,revision){const x=data.tenants.find(x=>x._id===id&&x.revision===revision);if(!x)throw new CoreError(409,'REVISION_CONFLICT');x.runtimeEpoch=(x.runtimeEpoch||0)+1;},
     async createFormRecord(x){return insert('formRecords',x);},async findFormRecord(id,rid){return runtimeFind('formRecords',id,rid);},async countFormRecords(id,module){return data.formRecords.filter(x=>x.tenantId===id&&x.module===module).length;},async listFormRecords(id,m,q){return runtimeList('formRecords',id,m,q);},async updateFormRecord(id,rid,r,c){return runtimeUpdate('formRecords',id,rid,r,c);},
     async createWorkflowRun(x){return insert('workflowRuns',x);},async findWorkflowRun(id,rid){return runtimeFind('workflowRuns',id,rid);},async listWorkflowRuns(id,m,q){return runtimeList('workflowRuns',id,m,q);},async updateWorkflowRun(id,rid,r,c){return runtimeUpdate('workflowRuns',id,rid,r,c);},
-    async createNotification(x){return insert('notifications',x);},async listNotifications(id,m,q){return runtimeList('notifications',id,m,q);},
+    async createNotification(x){return insert('notifications',x);},async listNotifications(id,m,q){return runtimeList('notifications',id,m,q);},async findNotification(id,nid){return runtimeFind('notifications',id,nid);},async updateNotification(id,nid,r,c){return runtimeUpdate('notifications',id,nid,r,c);},
+    async createAttachment(x){return insert('attachments',x);},async findAttachment(id,aid){return runtimeFind('attachments',id,aid);},async attachmentBytes(id){return data.attachments.filter(x=>x.tenantId===id).reduce((n,x)=>n+x.size,0);},async claimAttachment(id,aid,rid){const a=data.attachments.find(x=>x._id===aid&&x.tenantId===id&&x.linkedRecordId===null&&x.expiresAt>new Date());if(!a)throw new CoreError(409,'ATTACHMENT_CONFLICT');a.linkedRecordId=rid;delete a.expiresAt;return clone(a);},
     async addAudit(x){return insert('audit',x);},async listAudit(after){return list('audit',after);},
     snapshot:()=>clone(data)
   };return store;

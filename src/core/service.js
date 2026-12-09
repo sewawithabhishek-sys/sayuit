@@ -1,7 +1,8 @@
 'use strict';
 const {randomUUID}=require('node:crypto');
 const v=require('./validation');
-const {product,listProducts,resolveFeatures}=require('./catalog');
+const {product,listProducts,resolveFeatures,cleanModule,installModule}=require('./catalog');
+const {challenge,checkOwnership}=require('./domain-verification');
 const {hashPassword,verifyPassword,newUser,userView}=require('./auth');
 const {authorize}=require('./access');
 const {snapshot,makeVersionService}=require('./versions');
@@ -23,7 +24,8 @@ function planFields(body,partial=false){
   else if(Object.hasOwn(body,'status'))out.status=v.choice(body.status,['active','archived']);
   return out;
 }
-function makeService(store){
+function makeService(store,{resolveTxt}={}){
+  let registering=false;
   const audit=(tx,user,action,target,tenant=null)=>tx.addAudit({_id:randomUUID(),actorId:user._id,action,targetId:target,tenantId:tenant?tenant._id:null,productId:tenant?tenant.productId:null,createdAt:new Date()});
   const write=(user,fn)=>{platform(user);return store.atomic(fn);};
   async function createUser(user,body){
@@ -99,7 +101,35 @@ function makeService(store){
   async function addDomain(user,tenantId,body){
     v.object(body,['hostname']);const hostname=v.hostname(body.hostname);
     if(['saryuit.com','www.saryuit.com','server.saryuit.com','admin.saryuit.com'].includes(hostname))v.fail('RESERVED_DOMAIN');
-    return write(user,async tx=>{const t=requireFound(await tx.findTenant(tenantId));const d={_id:randomUUID(),tenantId,productId:t.productId,hostname,status:'pending_verification',createdAt:new Date()};await tx.createDomain(d);await audit(tx,user,'domain.requested',d._id,t);return d;});
+    return write(user,async tx=>{const t=requireFound(await tx.findTenant(tenantId));const d={_id:randomUUID(),tenantId,productId:t.productId,hostname,status:'pending_verification',verification:challenge(hostname),createdAt:new Date()};await tx.createDomain(d);await audit(tx,user,'domain.requested',d._id,t);return d;});
+  }
+  async function issueDomainChallenge(user,tenantId,domainId){
+    return write(user,async tx=>{
+      const t=requireFound(await tx.findTenant(tenantId)),d=requireFound(await tx.findDomain(tenantId,domainId));
+      if(d.verification)return d;
+      const result=await tx.updateDomain(tenantId,domainId,null,{verification:challenge(d.hostname),status:'pending_verification'});
+      await audit(tx,user,'domain.challenge_issued',domainId,t);return result;
+    });
+  }
+  async function verifyDomain(user,tenantId,domainId){
+    platform(user);const d=requireFound(await store.findDomain(tenantId,domainId));
+    await checkOwnership(d.verification,resolveTxt);
+    return write(user,async tx=>{
+      const t=requireFound(await tx.findTenant(tenantId)),latest=requireFound(await tx.findDomain(tenantId,domainId));
+      if(latest.verification?.value!==d.verification.value)v.fail('DOMAIN_VERIFICATION_CONFLICT',409);
+      const result=await tx.updateDomain(tenantId,domainId,d.verification.value,{status:'verified',verifiedAt:new Date()});
+      await audit(tx,user,'domain.ownership_verified',domainId,t);return result;
+    });
+  }
+  async function registerModule(user,p,body){
+    platform(user);v.object(body,['key','label','dependencies']);v.productId(p);
+    if(registering)v.fail('REGISTRY_BUSY',409);registering=true;
+    try{
+      let definition;try{definition=cleanModule({productId:p,key:body.key,label:body.label,dependencies:body.dependencies});}catch(e){v.fail(e.message==='INVALID_OR_DUPLICATE_MODULE'?'INVALID_OR_DUPLICATE_MODULE':e.message,400);}
+      const doc={_id:p+':'+definition.key,...definition,createdAt:new Date()};
+      await write(user,async tx=>{await tx.createRegistryModule(doc);await audit(tx,user,'module.registered',doc._id);});
+      return installModule(definition);
+    }finally{registering=false;}
   }
   async function tenantConfig(user,tenantId){
     const t=await store.findTenant(tenantId);const m=await store.findMembership(tenantId,user._id);
@@ -122,7 +152,7 @@ function makeService(store){
     });
   }
   const versions=makeVersionService(store,{platform,validateWorkflowRoles,update:(tx,user,tenantId,body)=>makeService(tx).updateTenant(user,tenantId,body),audit});
-  return {...versions,changePassword,users:async(user,after)=>{platform(user);return (await store.listUsers(after)).map(userView);},createUser,createPlan,updatePlan,createTenant,updateTenant,addMember,updateMember,addDomain,tenantConfig,myTenants,
+  return {...versions,changePassword,users:async(user,after)=>{platform(user);return (await store.listUsers(after)).map(userView);},createUser,createPlan,updatePlan,createTenant,updateTenant,addMember,updateMember,addDomain,issueDomainChallenge,verifyDomain,registerModule,tenantConfig,myTenants,
     products:user=>{platform(user);return listProducts();},
     plans:(user,after)=>{platform(user);return store.listPlans(after);},
     tenants:async(user,after)=>{platform(user);return (await store.listTenants(after)).map(tenantView);},
