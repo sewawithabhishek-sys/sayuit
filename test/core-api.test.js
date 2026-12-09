@@ -122,7 +122,7 @@ test('HTTP core endpoints enforce auth, platform role, CORS, validation, and ten
   assert.equal((await request('/admin/products')).status,401);
   const login=await request('/auth/login',{method:'POST',body:{email:adminEmail,password:PASS}});assert.equal(login.status,200);const admin=login.data.accessToken;
   const ownerLogin=await request('/auth/login',{method:'POST',body:{email:ownerEmail,password:PASS}});assert.equal(ownerLogin.status,200);const owner=ownerLogin.data.accessToken;
-  const products=await request('/admin/products',{token:admin});assert.equal(products.status,200);assert.equal(products.data.length,8);
+  const products=await request('/admin/products',{token:admin});assert.equal(products.status,200);assert.equal(products.data.length,9);
   const users=await request('/admin/users',{token:admin});assert.equal(users.status,200);assert.equal(users.data.some(u=>'passwordHash' in u),false);
   assert.equal((await request('/admin/products',{token:owner})).status,403);
   assert.equal((await request('/tenants/'+a.id+'/config',{token:owner})).status,200);

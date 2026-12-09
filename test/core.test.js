@@ -9,9 +9,10 @@ function fixture(overrides={}){
   return {identity:{userId:'user_1'},tenant:{id:'rest_a',productId:'restaurant',status:'active',subscription:{status:'active',validUntil:now+10000},planFeatures:{billing:true,tables:true},featureOverrides:{advance_booking:true}},
     membership:{tenantId:'rest_a',productId:'restaurant',userId:'user_1',status:'active',role:'owner'},permission:'feature.write',feature:'billing',now,...overrides};
 }
-test('eight product definitions use distinct server-selected databases',()=>{
-  const all=listProducts();assert.equal(all.length,8);
-  assert.equal(new Set(all.map(p=>p.database)).size,8);
+test('nine product definitions use distinct server-selected databases',()=>{
+  const all=listProducts();assert.equal(all.length,9);
+  assert.equal(new Set(all.map(p=>p.database)).size,9);
+  assert.equal(product('inventory').database,'saryuit_inventory');
   assert.throws(()=>product('constructor'),/UNKNOWN_PRODUCT/);
   const p=product('restaurant');p.features.billing.push('x');assert.deepEqual(product('restaurant').features.billing,[]);
 });

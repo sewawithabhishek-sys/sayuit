@@ -29,7 +29,7 @@ function authorize({identity,tenant,membership,permission,feature,now=Date.now()
   if(!Array.isArray(grants)||!grants.includes(permission)||!Object.hasOwn(permissions,'owner')||!permissions.owner.includes(permission)) deny('PERMISSION_DENIED');
   const sub=tenant.subscription;
   if(!sub || !['active','trialing'].includes(sub.status) ||
-     !Number.isFinite(sub.validUntil) || !Number.isFinite(now) || sub.validUntil<=now) deny('SUBSCRIPTION_REQUIRED');
+     !Number.isFinite(sub.validUntil) || !Number.isFinite(now) || (sub.validUntil<=now&&!(sub.status==='active'&&Number.isFinite(sub.graceUntil)&&sub.graceUntil>now&&sub.graceUntil<=sub.validUntil+30*86400000))) deny('SUBSCRIPTION_REQUIRED');
   if(permission.startsWith('feature.')){
     if(typeof feature!=='string'||!Object.hasOwn(p.features,feature)) deny('FEATURE_DISABLED');
     let flags;

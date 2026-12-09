@@ -49,15 +49,17 @@ function roles(p,value){
   }return result;
 }
 function settings(p,value){
-  object(value,['branding','locale','currency','timezone','modules','customFields','workflows','navigation','businessRules']);
+  object(value,['branding','locale','currency','timezone','modules','customFields','workflows','navigation','businessRules','engine']);
   const out={};
   if(Object.hasOwn(value,'branding')){
-    const b=object(value.branding,['displayName','logoUrl','primaryColor','accentColor','invoiceFooter']);
+    const b=object(value.branding,['displayName','logoUrl','primaryColor','accentColor','invoiceFooter','theme','whiteLabel']);
     const brand={};
     if(Object.hasOwn(b,'displayName'))brand.displayName=str(b.displayName,1,120);
     if(Object.hasOwn(b,'logoUrl'))brand.logoUrl=url(b.logoUrl);
     for(const k of ['primaryColor','accentColor'])if(Object.hasOwn(b,k)){if(typeof b[k]!=='string'||!/^#[0-9a-fA-F]{6}$/.test(b[k]))fail('INVALID_COLOR');brand[k]=b[k];}
     if(Object.hasOwn(b,'invoiceFooter'))brand.invoiceFooter=str(b.invoiceFooter,0,500);
+    if(Object.hasOwn(b,'theme'))brand.theme=choice(b.theme,['light','dark','system']);
+    if(Object.hasOwn(b,'whiteLabel')){if(typeof b.whiteLabel!=='boolean')fail();brand.whiteLabel=b.whiteLabel;}
     out.branding=brand;
   }
   if(Object.hasOwn(value,'locale')){try{out.locale=Intl.getCanonicalLocales(str(value.locale,2,35))[0];}catch{fail('INVALID_LOCALE');}}
@@ -89,14 +91,20 @@ function settings(p,value){
   }
   if(Object.hasOwn(value,'navigation')){
     if(!Array.isArray(value.navigation)||value.navigation.length>50)fail();
-    const seen=new Set();out.navigation=value.navigation.map(n=>{object(n,['feature','label','order']);if(!Object.hasOwn(product(p).features,n.feature)||seen.has(n.feature))fail();seen.add(n.feature);return {feature:n.feature,label:str(n.label,1,80),order:integer(n.order,0,1000)};});
+    const seen=new Set();out.navigation=value.navigation.map(n=>{object(n,['feature','label','order','hidden','parent','roles']);if(!Object.hasOwn(product(p).features,n.feature)||seen.has(n.feature))fail();seen.add(n.feature);const out={feature:n.feature,label:str(n.label,1,80),order:integer(n.order,0,1000)};if(Object.hasOwn(n,'hidden')){if(typeof n.hidden!=='boolean')fail();out.hidden=n.hidden;}if(n.parent){if(!Object.hasOwn(product(p).features,n.parent)||n.parent===n.feature)fail('INVALID_MENU_PARENT');out.parent=n.parent;}if(Object.hasOwn(n,'roles')){if(!Array.isArray(n.roles)||n.roles.length>30)fail();out.roles=[...new Set(n.roles.map(slug))];}return out;});
   }
+  if(Object.hasOwn(value,'engine'))out.engine=require('./v2-definitions').validateExtensions(p,value.engine);
   if(Object.hasOwn(value,'businessRules'))out.businessRules=require('./rules').validateRules(p,value.businessRules);
   if(Buffer.byteLength(JSON.stringify(out))>24000)fail('CONFIG_TOO_LARGE');
   return out;
 }
 function subscription(x){
-  object(x,['status','validUntil']);
-  return {status:choice(x.status,['trialing','active','expired','suspended','cancelled']),validUntil:integer(x.validUntil,0,8640000000000000)};
+  object(x,['status','validUntil','graceUntil','priceMinor','currency','interval']);
+  const out={status:choice(x.status,['trialing','active','expired','suspended','cancelled']),validUntil:integer(x.validUntil,0,8640000000000000)};
+  if(Object.hasOwn(x,'graceUntil'))out.graceUntil=integer(x.graceUntil,out.validUntil,Math.min(8640000000000000,out.validUntil+30*86400000));
+  if(Object.hasOwn(x,'priceMinor'))out.priceMinor=integer(x.priceMinor,0,1000000000);
+  if(Object.hasOwn(x,'currency'))out.currency=currency(x.currency);
+  if(Object.hasOwn(x,'interval'))out.interval=choice(x.interval,['month','year','custom']);
+  return out;
 }
 module.exports={CoreError,fail,plain,object,str,slug,email,password,integer,choice,productId,flags,currency,hostname,roles,settings,subscription,baseRoles,permissionNames};

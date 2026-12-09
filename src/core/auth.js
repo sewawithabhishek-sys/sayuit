@@ -14,7 +14,7 @@ async function verifyPassword(p,encoded){
   const [,salt,key]=encoded.split(':');const actual=await derive(p,Buffer.from(salt,'hex'),32,opts);return timingSafeEqual(actual,Buffer.from(key,'hex'));
 }
 const dummy='scrypt1:'+'0'.repeat(32)+':'+'0'.repeat(64);
-function userView(u){return {id:u._id,email:u.email,name:u.name,status:u.status,platformRole:u.platformRole,revision:u.revision??1};}
+function userView(u){return {id:u._id,email:u.email,name:u.name,status:u.status,platformRole:u.platformRole,revision:u.revision??1,...(u.demo===true?{demo:true}:{})};}
 function newUser({email,name,passwordHash,platformRole='user'}){return {_id:randomUUID(),email:v.email(email),name:v.str(name,1,100),passwordHash,platformRole,status:'active',revision:1,createdAt:new Date()};}
 function makeLimiter({limit=6,windowMs=60000,maxKeys=10000}={}){
   const map=new Map();return (key,now=Date.now())=>{

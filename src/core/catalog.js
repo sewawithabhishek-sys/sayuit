@@ -10,6 +10,7 @@ const definitions = {
   college: { database: 'saryuit_college', features: { students: [], courses: [], attendance: ['students'], fees: ['students'], examinations: ['students','courses'] } },
   billing: { database: 'saryuit_billing', features: { invoices: [], inventory: [], reports: ['invoices'] } },
   retail: { database: 'saryuit_retail', features: { pos: [], inventory: [], reports: ['pos'] } },
+  inventory: { database: 'saryuit_inventory', features: { items: [], stock: ['items'], purchases: ['items','stock'], transfers: ['stock'], reports: ['stock'] } },
   crm: { database: 'saryuit_crm', features: { contacts: [], leads: [], followups: ['leads'], reports: [] } },
   ecommerce: { database: 'saryuit_ecommerce', features: { catalog: [], orders: ['catalog'], payments: ['orders'], inventory: ['catalog'] } }
 };

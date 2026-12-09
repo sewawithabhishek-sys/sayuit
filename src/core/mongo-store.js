@@ -12,6 +12,9 @@ async function initIndexes(db){
   await db.collection('memberships').createIndex({tenantId:1,role:1},{name:'tenant_roles'});
   await db.collection('config_versions').createIndex({tenantId:1,tenantRevision:-1},{unique:true,name:'tenant_config_revision'});
   try{await db.createCollection('config_drafts');}catch(e){if(e.code!==48)throw e;}
+  await db.collection('form_records').createIndex({tenantId:1,module:1,formKey:1,_id:1},{name:'tenant_module_forms'});
+  await db.collection('workflow_runs').createIndex({tenantId:1,module:1,_id:1},{name:'tenant_workflows'});
+  await db.collection('notification_events').createIndex({tenantId:1,module:1,recipientRole:1,_id:1},{name:'tenant_notifications'});
 }
 function mongoStore(client,dbName='saryuit_core',session){
   const db=client.db(dbName),c=n=>db.collection(n),o=session?{session}:{};
@@ -22,6 +25,13 @@ function mongoStore(client,dbName='saryuit_core',session){
     const doc=await c(n).findOneAndUpdate({_id:id,revision},{$set:changes,$inc:{revision:1}},{...o,returnDocument:'after'});
     if(!doc)throw new CoreError(409,'REVISION_CONFLICT');return doc;
   };
+  const runtimeFilter=(tenantId,module,q={})=>{
+    const f={tenantId,module};if(q.branch)f.branch=q.branch;else if(q.branches)f.branch={$in:q.branches};
+    if(q.formKey)f.formKey=q.formKey;if(q.recipientRole)f.recipientRole=q.recipientRole;if(q.after)f._id={$gt:q.after};
+    if(q.from||q.to)f.createdAt={...(q.from?{$gte:q.from}:{}),...(q.to?{$lte:q.to}:{})};
+    for(const [k,x] of Object.entries(q.filters||{}))f['values.'+k]=x;return f;
+  };
+  const runtimeUpdate=async(n,tenantId,id,revision,changes)=>{const d=await c(n).findOneAndUpdate({_id:id,tenantId,revision},{$set:changes,$inc:{revision:1}},{...o,returnDocument:'after'});if(!d)throw new CoreError(409,'REVISION_CONFLICT');return d;};
   return {
     init:()=>initIndexes(db),
     async atomic(fn){if(session)return fn(this);return client.withSession(s=>s.withTransaction(()=>fn(mongoStore(client,dbName,s))));},
@@ -50,6 +60,15 @@ function mongoStore(client,dbName='saryuit_core',session){
     findConfigDraft:tenantId=>byId('config_drafts',tenantId),
     async saveConfigDraft(doc,expected){if(expected===0){try{return await insert('config_drafts',doc);}catch(e){if(e.code===11000)throw new CoreError(409,'DRAFT_CONFLICT');throw e;}}return update('config_drafts',doc._id,expected,{baseRevision:doc.baseRevision,config:doc.config,updatedAt:doc.updatedAt,actorId:doc.actorId});},
     async removeConfigDraft(tenantId,revision){const r=await c('config_drafts').deleteOne({_id:tenantId,revision},o);if(!r.deletedCount)throw new CoreError(409,'DRAFT_CONFLICT');},
+    async lockRuntime(id,revision){const r=await c('tenants').updateOne({_id:id,revision},{$inc:{runtimeEpoch:1}},o);if(!r.matchedCount)throw new CoreError(409,'REVISION_CONFLICT');},
+    createFormRecord:doc=>insert('form_records',doc),findFormRecord:(tenantId,id)=>c('form_records').findOne({_id:id,tenantId},o),
+    countFormRecords:(tenantId,module)=>c('form_records').countDocuments({tenantId,module},o),
+    listFormRecords:(id,module,q)=>list('form_records',runtimeFilter(id,module,q),q.limit),
+    updateFormRecord:(id,rid,revision,changes)=>runtimeUpdate('form_records',id,rid,revision,changes),
+    createWorkflowRun:doc=>insert('workflow_runs',doc),findWorkflowRun:(id,rid)=>c('workflow_runs').findOne({_id:rid,tenantId:id},o),
+    listWorkflowRuns:(id,module,q)=>list('workflow_runs',runtimeFilter(id,module,q),q.limit),
+    updateWorkflowRun:(id,rid,revision,changes)=>runtimeUpdate('workflow_runs',id,rid,revision,changes),
+    createNotification:doc=>insert('notification_events',doc),listNotifications:(id,module,q)=>list('notification_events',runtimeFilter(id,module,q),q.limit),
     addAudit:doc=>insert('audit_events',doc),
     listAudit:(after)=>list('audit_events',after?{_id:{$gt:after}}:{})
   };

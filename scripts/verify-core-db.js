@@ -14,7 +14,7 @@ const {tenantCollection}=require('../src/core/tenant-store');
   const prefix='st_'+randomUUID().replace(/-/g,'').slice(0,24);
   const core=prefix+'_core',restaurant=prefix+'_restaurant';
   const client=new MongoClient(process.env.MONGO_URI,{maxPoolSize:4,serverSelectionTimeoutMS:10000});
-  const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events','config_versions','config_drafts'];
+  const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events','config_versions','config_drafts','form_records','workflow_runs','notification_events'];
   for(const name of [core,restaurant])assert.ok(Buffer.byteLength(name)<=38,'Atlas test database name too long');
   let completed=false,primaryError;
   try{
@@ -64,7 +64,26 @@ const {tenantCollection}=require('../src/core/tenant-store');
     assert.equal(rollback.features.billing,false);
     assert.equal((await service.tenant(admin,b.id)).features.billing,true);
     assert.equal((await gb.findOne({reference:'same'})).amount,200);
-    console.log('ATLAS_CONFIG_VERSION_CONCURRENCY_AND_ROLLBACK_OK');completed=true;
+    console.log('ATLAS_CONFIG_VERSION_CONCURRENCY_AND_ROLLBACK_OK');
+    // Exercise the complete demo fixture on the same isolated database. No live tenants touched.
+    const {seedDemo}=require('../src/core/demo-seed'),{makeRuntime,demoActor}=require('../src/core/runtime');
+    const demoOptions={passwordHasher:async()=>passwordHash,onClient:r=>console.log('ATLAS_DEMO',r.status,r.productId,r.id)};
+    const seeded=await seedDemo(store,admin,demoOptions);
+    assert.equal(seeded.filter(x=>x.status==='created').length,18);
+    const db=client.db(core);
+    assert.equal(await db.collection('tenants').countDocuments({demo:true}),18);
+    assert.equal(await db.collection('form_records').countDocuments(),54);
+    assert.equal(await db.collection('workflow_runs').countDocuments({state:'approved'}),18);
+    assert.equal(await db.collection('workflow_runs').countDocuments({state:'pending'}),18);
+    const again=await seedDemo(store,admin,{...demoOptions,onClient:()=>{}});assert.equal(again.filter(x=>x.status==='existing').length,18);
+    assert.equal(await db.collection('form_records').countDocuments(),54);
+    const demoId='demo-tenant-restaurant-1',demoOwner=await demoActor(store,admin,demoId,'demo-user-restaurant-1-owner'),runtime=makeRuntime(store);
+    const formBody={module:'billing',formKey:'request',branch:'main',requestId:'concurrent-duplicate',values:{reference:'ATLAS-DUP',amount:500}};
+    const submissions=await Promise.allSettled([runtime.submit(demoOwner,demoId,formBody),runtime.submit(demoOwner,demoId,formBody)]);
+    assert.ok(submissions.some(x=>x.status==='fulfilled'));assert.equal(await db.collection('form_records').countDocuments({tenantId:demoId,requestId:'concurrent-duplicate'}),1);
+    const report=await runtime.report(demoOwner,demoId,{module:'billing',key:'summary'});assert.equal(report.rows.length,4);assert.equal(report.totals.amount,1880);
+    await assert.rejects(demoActor(store,admin,demoId,'demo-user-school-1-owner'),/DEMO_MEMBER_REQUIRED/);
+    console.log('ATLAS_DEMO_SEED_RUNTIME_AND_IDEMPOTENCY_OK');completed=true;
   }catch(e){
     primaryError=e;console.error('Atlas test failed before cleanup:',e.name,e.code||'', e.name==='AssertionError'?e.message:'');throw e;
   }finally{

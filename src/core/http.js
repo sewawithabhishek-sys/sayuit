@@ -2,6 +2,7 @@
 const {CoreError,fail}=require('./validation');
 const {makeAuth,makeLimiter,userView}=require('./auth');
 const {makeService}=require('./service');
+const {makeRuntime,demoActor}=require('./runtime');
 const MAX_BODY=32768;
 async function body(req){
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))fail('JSON_REQUIRED',415);
@@ -14,6 +15,7 @@ function bearer(req){const match=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.auth
 const idPattern=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
 function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now}={}){
   const auth=makeAuth(store,{clock}),service=makeService(store),rate=makeLimiter({limit:300,windowMs:60000}),passwordRate=makeLimiter({limit:4,windowMs:60000});
+  const runtime=makeRuntime(store);
   let passwordOps=0;
   return async(req,url,send)=>{
     if(!await ready())fail('CORE_UNAVAILABLE',503);
@@ -34,6 +36,19 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
     if(path==='/api/v1/core/my-tenants'&&method==='GET')return send(200,await service.myTenants(user));
     let match=/^\/api\/v1\/core\/tenants\/([^/]+)\/config$/.exec(path);
     if(match&&method==='GET'){if(!idPattern.test(match[1]))fail('NOT_FOUND',404);return send(200,await service.tenantConfig(user,match[1]));}
+    match=/^\/api\/v1\/core\/tenants\/([^/]+)\/runtime\/(definitions|forms|workflows|reports|templates|notifications)(?:\/([^/]+)\/decide)?$/.exec(path);
+    if(match&&idPattern.test(match[1])&&(!match[3]||idPattern.test(match[3]))){
+      const [,id,op,rid]=match,q=Object.fromEntries(url.searchParams);
+      if(op==='definitions'&&!rid&&method==='GET')return send(200,await runtime.definitions(user,id));
+      if(op==='forms'&&!rid&&method==='GET')return send(200,await runtime.records(user,id,q));
+      if(op==='forms'&&!rid&&method==='POST')return send(200,await runtime.submit(user,id,await body(req)));
+      if(op==='workflows'&&!rid&&method==='GET')return send(200,await runtime.workflows(user,id,q));
+      if(op==='workflows'&&!rid&&method==='POST')return send(200,await runtime.start(user,id,await body(req)));
+      if(op==='workflows'&&rid&&method==='POST')return send(200,await runtime.decide(user,id,rid,await body(req)));
+      if(op==='reports'&&!rid&&method==='POST')return send(200,await runtime.report(user,id,await body(req)));
+      if(op==='templates'&&!rid&&method==='POST')return send(200,await runtime.render(user,id,await body(req)));
+      if(op==='notifications'&&!rid&&method==='GET')return send(200,await runtime.notifications(user,id,q));
+    }
     if(user.platformRole!=='superadmin')fail('FORBIDDEN',403);
     const root='/api/v1/core/admin';
     const after=url.searchParams.get('after')||undefined;if(after&&!idPattern.test(after))fail('INVALID_CURSOR');
@@ -73,6 +88,23 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
       if(op==='publish'&&method==='POST')return send(200,await service.publishDraft(user,tenantId,await body(req)));
       if(op==='rollback'&&method==='POST')return send(200,await service.rollbackConfig(user,tenantId,await body(req)));
       if(op==='preview-rules'&&method==='POST')return send(200,await service.previewRules(user,tenantId,await body(req)));
+    }
+    match=/^\/api\/v1\/core\/admin\/tenants\/([^/]+)\/demo-runtime\/(definitions|forms|workflows|reports|templates|notifications)(?:\/([^/]+)\/decide)?$/.exec(path);
+    if(match&&idPattern.test(match[1])&&(!match[3]||idPattern.test(match[3]))){
+      const [,id,op,rid]=match,q=Object.fromEntries(url.searchParams);
+      const envelope=method==='POST'?await body(req):null;
+      if(envelope)require('./validation').object(envelope,['as','payload']);
+      const as=envelope?envelope.as:q.as;if(!idPattern.test(as||''))fail('INVALID_DEMO_MEMBER');
+      const actor=await demoActor(store,user,id,as),payload=envelope?.payload;
+      if(op==='definitions'&&!rid&&method==='GET')return send(200,await runtime.definitions(actor,id));
+      if(op==='forms'&&!rid&&method==='GET')return send(200,await runtime.records(actor,id,q));
+      if(op==='forms'&&!rid&&method==='POST')return send(200,await runtime.submit(actor,id,payload));
+      if(op==='workflows'&&!rid&&method==='GET')return send(200,await runtime.workflows(actor,id,q));
+      if(op==='workflows'&&!rid&&method==='POST')return send(200,await runtime.start(actor,id,payload));
+      if(op==='workflows'&&rid&&method==='POST')return send(200,await runtime.decide(actor,id,rid,payload));
+      if(op==='reports'&&!rid&&method==='POST')return send(200,await runtime.report(actor,id,payload));
+      if(op==='templates'&&!rid&&method==='POST')return send(200,await runtime.render(actor,id,payload));
+      if(op==='notifications'&&!rid&&method==='GET')return send(200,await runtime.notifications(actor,id,q));
     }
     if(path===root+'/audit'&&method==='GET')return send(200,await service.audit(user,after));
     fail('NOT_FOUND',404);
