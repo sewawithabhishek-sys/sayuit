@@ -22,7 +22,7 @@ const {MongoClient}=require('mongodb');
     fs.mkdirSync(dir,{recursive:true,mode:0o700});
     const target=path.join(dir,'backend.env');
     const temp=target+'.'+process.pid+'.tmp';
-    fs.writeFileSync(temp,'HOST=127.0.0.1\nPORT=5000\nMONGO_DB=saryuit\nMONGO_URI='+uri+'\nCORS_ORIGINS=https://saryuit.com,https://www.saryuit.com,https://sayuit.vercel.app\n',{mode:0o600,flag:'wx'});
+    fs.writeFileSync(temp,'HOST=127.0.0.1\nPORT=5000\nMONGO_DB=saryuit\nCORE_DB=saryuit_core\nTRUST_NGINX_PROXY=true\nMONGO_URI='+uri+'\nCORS_ORIGINS=https://saryuit.com,https://www.saryuit.com,https://sayuit.vercel.app,https://admin.saryuit.com\n',{mode:0o600,flag:'wx'});
     fs.renameSync(temp,target);
     console.log('ATLAS_PING_AND_CRUD_OK');
     console.log('Private server configuration saved. Restart saryuit-backend with PM2.');

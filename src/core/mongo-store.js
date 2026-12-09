@@ -1,0 +1,49 @@
+'use strict';
+const {ensureCoreIndexes}=require('./tenant-store');
+const {CoreError}=require('./validation');
+async function initIndexes(db){
+  await ensureCoreIndexes(db);
+  await db.collection('users').createIndex({email:1},{unique:true,name:'unique_email'});
+  await db.collection('sessions').createIndex({accessHash:1},{unique:true,name:'unique_access_hash'});
+  await db.collection('sessions').createIndex({refreshHash:1},{unique:true,name:'unique_refresh_hash'});
+  await db.collection('sessions').createIndex({absoluteExpiresAt:1},{expireAfterSeconds:0,name:'session_ttl'});
+  await db.collection('plans').createIndex({productId:1,slug:1},{unique:true,name:'unique_plan_slug'});
+  await db.collection('audit_events').createIndex({createdAt:-1,_id:-1},{name:'audit_time'});
+  await db.collection('memberships').createIndex({tenantId:1,role:1},{name:'tenant_roles'});
+}
+function mongoStore(client,dbName='saryuit_core',session){
+  const db=client.db(dbName),c=n=>db.collection(n),o=session?{session}:{};
+  const byId=(n,id)=>c(n).findOne({_id:id},o);
+  const insert=async(n,doc)=>{await c(n).insertOne(doc,o);return doc;};
+  const list=(n,filter={},limit=100)=>c(n).find(filter,o).sort({_id:1}).limit(limit).toArray();
+  const update=async(n,id,revision,changes)=>{
+    const doc=await c(n).findOneAndUpdate({_id:id,revision},{$set:changes,$inc:{revision:1}},{...o,returnDocument:'after'});
+    if(!doc)throw new CoreError(409,'REVISION_CONFLICT');return doc;
+  };
+  return {
+    init:()=>initIndexes(db),
+    async atomic(fn){if(session)return fn(this);return client.withSession(s=>s.withTransaction(()=>fn(mongoStore(client,dbName,s))));},
+    findUserByEmail:email=>c('users').findOne({email},o),findUser:id=>byId('users',id),
+    createUser:doc=>insert('users',doc),
+    listUsers:after=>list('users',after?{_id:{$gt:after}}:{}),updateUser:(id,revision,changes)=>update('users',id,revision,changes),
+    createSession:doc=>insert('sessions',doc),
+    findSession:(accessHash,now)=>c('sessions').findOne({accessHash,accessExpiresAt:{$gt:now},absoluteExpiresAt:{$gt:now}},o),
+    rotateSession:(refreshHash,now,changes)=>c('sessions').findOneAndUpdate({refreshHash,refreshExpiresAt:{$gt:now},absoluteExpiresAt:{$gt:now}},{$set:changes},{...o,returnDocument:'after'}),
+    revokeSession:id=>c('sessions').deleteOne({_id:id},o),
+    revokeUserSessions:userId=>c('sessions').deleteMany({userId},o),
+    listPlans:(after)=>list('plans',after?{_id:{$gt:after}}:{}),findPlan:id=>byId('plans',id),
+    createPlan:doc=>insert('plans',doc),updatePlan:(id,revision,changes)=>update('plans',id,revision,changes),
+    listTenants:(after)=>list('tenants',after?{_id:{$gt:after}}:{}),findTenant:id=>byId('tenants',id),
+    createTenant:doc=>insert('tenants',doc),updateTenant:(id,revision,changes)=>update('tenants',id,revision,changes),
+    findMembership:(tenantId,userId)=>c('memberships').findOne({tenantId,userId},o),
+    listMemberships:userId=>list('memberships',{userId,status:'active'}),
+    listTenantMembers:(tenantId,after)=>list('memberships',{tenantId,...(after?{_id:{$gt:after}}:{})}),
+    countRole:(tenantId,role)=>c('memberships').countDocuments({tenantId,role,status:'active'},o),
+    createMembership:doc=>insert('memberships',doc),
+    updateMembership:(id,revision,changes)=>update('memberships',id,revision,changes),
+    createDomain:doc=>insert('domains',doc),listDomains:tenantId=>list('domains',{tenantId}),
+    addAudit:doc=>insert('audit_events',doc),
+    listAudit:(after)=>list('audit_events',after?{_id:{$gt:after}}:{})
+  };
+}
+module.exports={mongoStore,initIndexes};

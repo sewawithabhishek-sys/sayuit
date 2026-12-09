@@ -1,0 +1,39 @@
+'use strict';
+// In-memory contract double. Does not replace real MongoDB transaction/concurrency tests.
+const {CoreError}=require('../../src/core/validation');
+function memoryStore(){
+  let data={users:[],sessions:[],plans:[],tenants:[],memberships:[],domains:[],audit:[]};
+  const clone=x=>structuredClone(x);
+  const find=(n,id)=>clone(data[n].find(x=>x._id===id)||null);
+  const select=(n,p=()=>true)=>clone(data[n].filter(p));
+  const list=(n,after,p=()=>true)=>select(n,x=>p(x)&&(!after||x._id>after)).sort((a,b)=>a._id.localeCompare(b._id)).slice(0,100);
+  function unique(n,doc,keys){if(data[n].some(x=>keys.every(k=>x[k]===doc[k]))){const e=new Error('duplicate');e.code=11000;throw e;}}
+  function insert(n,doc,keys=['_id']){unique(n,doc,keys);data[n].push(clone(doc));return clone(doc);}
+  function update(n,id,revision,changes){const x=data[n].find(x=>x._id===id&&x.revision===revision);if(!x)throw new CoreError(409,'REVISION_CONFLICT');Object.assign(x,clone(changes),{revision:revision+1});return clone(x);}
+  const store={
+    async atomic(fn){const saved=clone(data);try{return await fn(store);}catch(e){data=saved;throw e;}},
+    async findUserByEmail(email){return select('users',x=>x.email===email)[0]||null;},
+    async findUser(id){return find('users',id);},
+    async createUser(x){return insert('users',x,['email']);},
+    async listUsers(after){return list('users',after);},
+    async updateUser(id,r,c){return update('users',id,r,c);},
+    async createSession(x){return insert('sessions',x);},
+    async findSession(hash,now){return select('sessions',x=>x.accessHash===hash&&x.accessExpiresAt>now&&x.absoluteExpiresAt>now)[0]||null;},
+    async rotateSession(hash,now,changes){const x=data.sessions.find(x=>x.refreshHash===hash&&x.refreshExpiresAt>now&&x.absoluteExpiresAt>now);if(!x)return null;Object.assign(x,clone(changes));return clone(x);},
+    async revokeSession(id){data.sessions=data.sessions.filter(x=>x._id!==id);},
+    async revokeUserSessions(id){data.sessions=data.sessions.filter(x=>x.userId!==id);},
+    async listPlans(after){return list('plans',after);},async findPlan(id){return find('plans',id);},
+    async createPlan(x){return insert('plans',x,['productId','slug']);},async updatePlan(id,r,c){return update('plans',id,r,c);},
+    async listTenants(after){return list('tenants',after);},async findTenant(id){return find('tenants',id);},
+    async createTenant(x){return insert('tenants',x,['productId','slug']);},async updateTenant(id,r,c){return update('tenants',id,r,c);},
+    async findMembership(tenantId,userId){return select('memberships',x=>x.tenantId===tenantId&&x.userId===userId)[0]||null;},
+    async listMemberships(id){return select('memberships',x=>x.userId===id&&x.status==='active');},
+    async listTenantMembers(id,after){return list('memberships',after,x=>x.tenantId===id);},
+    async countRole(id,role){return data.memberships.filter(x=>x.tenantId===id&&x.role===role&&x.status==='active').length;},
+    async createMembership(x){return insert('memberships',x,['tenantId','userId']);},async updateMembership(id,r,c){return update('memberships',id,r,c);},
+    async createDomain(x){return insert('domains',x,['hostname']);},async listDomains(id){return select('domains',x=>x.tenantId===id);},
+    async addAudit(x){return insert('audit',x);},async listAudit(after){return list('audit',after);},
+    snapshot:()=>clone(data)
+  };return store;
+}
+module.exports={memoryStore};

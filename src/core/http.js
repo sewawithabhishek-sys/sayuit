@@ -1,0 +1,77 @@
+'use strict';
+const {CoreError,fail}=require('./validation');
+const {makeAuth,makeLimiter,userView}=require('./auth');
+const {makeService}=require('./service');
+const MAX_BODY=32768;
+async function body(req){
+  if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))fail('JSON_REQUIRED',415);
+  if(Number(req.headers['content-length'])>MAX_BODY)fail('BODY_TOO_LARGE',413);
+  const chunks=[];let n=0;
+  for await(const chunk of req){n+=chunk.length;if(n>MAX_BODY)fail('BODY_TOO_LARGE',413);chunks.push(chunk);}
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{fail('INVALID_JSON');}
+}
+function bearer(req){const match=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'');if(!match)fail('AUTH_REQUIRED',401);return match[1];}
+const idPattern=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
+function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now}={}){
+  const auth=makeAuth(store,{clock}),service=makeService(store),rate=makeLimiter({limit:300,windowMs:60000}),passwordRate=makeLimiter({limit:4,windowMs:60000});
+  let passwordOps=0;
+  return async(req,url,send)=>{
+    if(!await ready())fail('CORE_UNAVAILABLE',503);
+    const path=url.pathname.replace(/\/$/,'');
+    const method=req.method;
+    const source=trustProxy&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)?
+      String(req.headers['x-real-ip']||req.socket.remoteAddress).slice(0,100):req.socket.remoteAddress||'unknown';
+    rate(source,clock());
+    if(path==='/api/v1/core/auth/login'&&method==='POST')return send(200,await auth.login(await body(req),source));
+    if(path==='/api/v1/core/auth/refresh'&&method==='POST')return send(200,await auth.refresh(await body(req)));
+    const token=bearer(req),{user}=await auth.authenticate(token);
+    if(path==='/api/v1/core/auth/logout'&&method==='POST'){await auth.logout(token);return send(200,{status:'ok'});}
+    if(path==='/api/v1/core/auth/change-password'&&method==='POST'){
+      passwordRate(user._id,clock());if(passwordOps>=1)fail('TRY_LATER',429);passwordOps++;
+      try{return send(200,await service.changePassword(user,await body(req)));}finally{passwordOps--;}
+    }
+    if(path==='/api/v1/core/me'&&method==='GET')return send(200,userView(user));
+    if(path==='/api/v1/core/my-tenants'&&method==='GET')return send(200,await service.myTenants(user));
+    let match=/^\/api\/v1\/core\/tenants\/([^/]+)\/config$/.exec(path);
+    if(match&&method==='GET'){if(!idPattern.test(match[1]))fail('NOT_FOUND',404);return send(200,await service.tenantConfig(user,match[1]));}
+    if(user.platformRole!=='superadmin')fail('FORBIDDEN',403);
+    const root='/api/v1/core/admin';
+    const after=url.searchParams.get('after')||undefined;if(after&&!idPattern.test(after))fail('INVALID_CURSOR');
+    if(path===root+'/products'&&method==='GET')return send(200,service.products(user));
+    if(path===root+'/users'&&method==='GET')return send(200,await service.users(user,after));
+    if(path===root+'/users'&&method==='POST'){
+      if(passwordOps>=1)fail('TRY_LATER',429);passwordOps++;
+      try{return send(201,await service.createUser(user,await body(req)));}finally{passwordOps--;}
+    }
+    if(path===root+'/plans'){
+      if(method==='GET')return send(200,await service.plans(user,after));
+      if(method==='POST')return send(201,await service.createPlan(user,await body(req)));
+    }
+    match=/^\/api\/v1\/core\/admin\/plans\/([^/]+)$/.exec(path);
+    if(match&&idPattern.test(match[1])&&method==='PATCH')return send(200,await service.updatePlan(user,match[1],await body(req)));
+    if(path===root+'/tenants'){
+      if(method==='GET')return send(200,await service.tenants(user,after));
+      if(method==='POST')return send(201,await service.createTenant(user,await body(req)));
+    }
+    match=/^\/api\/v1\/core\/admin\/tenants\/([^/]+)(?:\/(members|domains)(?:\/([^/]+))?)?$/.exec(path);
+    if(match&&idPattern.test(match[1])&&(!match[3]||idPattern.test(match[3]))){
+      const [,tenantId,sub,memberId]=match;
+      if(!sub&&method==='GET')return send(200,await service.tenant(user,tenantId));
+      if(!sub&&method==='PATCH')return send(200,await service.updateTenant(user,tenantId,await body(req)));
+      if(sub==='members'&&!memberId&&method==='GET')return send(200,await service.members(user,tenantId,after));
+      if(sub==='members'&&!memberId&&method==='POST')return send(201,await service.addMember(user,tenantId,await body(req)));
+      if(sub==='members'&&memberId&&method==='PATCH')return send(200,await service.updateMember(user,tenantId,memberId,await body(req)));
+      if(sub==='domains'&&!memberId&&method==='GET')return send(200,await service.domains(user,tenantId));
+      if(sub==='domains'&&!memberId&&method==='POST')return send(201,await service.addDomain(user,tenantId,await body(req)));
+    }
+    if(path===root+'/audit'&&method==='GET')return send(200,await service.audit(user,after));
+    fail('NOT_FOUND',404);
+  };
+}
+function handleCoreError(err,send){
+  if(err instanceof CoreError)return send(err.status,{error:err.code});
+  if(err?.code===11000)return send(409,{error:'DUPLICATE_RECORD'});
+  console.error('Core request failed:',err?.name||'Error');
+  return send(503,{error:'CORE_UNAVAILABLE'});
+}
+module.exports={makeCoreHttp,handleCoreError};

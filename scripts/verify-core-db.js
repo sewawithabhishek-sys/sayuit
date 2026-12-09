@@ -1,0 +1,59 @@
+'use strict';
+// Opt-in integration verification. Only random, isolated test databases are modified.
+const {randomUUID}=require('node:crypto');
+const assert=require('node:assert/strict');
+const {MongoClient}=require('mongodb');
+const {mongoStore}=require('../src/core/mongo-store');
+const {makeService}=require('../src/core/service');
+const {makeAuth,hashPassword,newUser}=require('../src/core/auth');
+const {authorize}=require('../src/core/access');
+const {tenantCollection}=require('../src/core/tenant-store');
+(async()=>{
+  if(!process.env.MONGO_URI)throw new Error('Database configuration required');
+  const prefix='saryuit_test_'+randomUUID().replace(/-/g,'').slice(0,20);
+  const core=prefix+'_core',restaurant=prefix+'_restaurant';
+  const client=new MongoClient(process.env.MONGO_URI,{maxPoolSize:4,serverSelectionTimeoutMS:10000});
+  const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events'];
+  let completed=false;
+  try{
+    await client.connect();
+    const store=mongoStore(client,core);await store.init();console.log('ATLAS_CORE_INDEXES_OK');
+    const service=makeService(store),pass=randomUUID()+randomUUID(),passwordHash=await hashPassword(pass);
+    const admin=await store.createUser(newUser({email:'admin@example.test',name:'Test admin',passwordHash,platformRole:'superadmin'}));
+    const one=await store.createUser(newUser({email:'one@example.test',name:'One',passwordHash}));
+    const two=await store.createUser(newUser({email:'two@example.test',name:'Two',passwordHash}));
+    const plan=await service.createPlan(admin,{productId:'restaurant',slug:'test',name:'Test plan',features:{billing:true,tables:true},priceMinor:0,currency:'INR',interval:'month'});
+    const base={productId:'restaurant',name:'Test restaurant',planId:plan._id,subscription:{status:'trialing',validUntil:Date.now()+600000},settings:{},roles:{}};
+    const a=await service.createTenant(admin,{...base,slug:'one',ownerUserId:one._id});
+    const b=await service.createTenant(admin,{...base,slug:'two',ownerUserId:two._id,featureOverrides:{tables:false}});
+    assert.equal(a.features.tables,true);assert.equal(b.features.tables,false);
+    await assert.rejects(service.tenantConfig(one,b.id),/FORBIDDEN/);
+    const auth=makeAuth(store);const login=await auth.login({email:one.email,password:pass});const rotated=await auth.refresh({refreshToken:login.refreshToken});
+    await assert.rejects(auth.authenticate(login.accessToken),/AUTH_REQUIRED/);
+    await auth.logout(rotated.accessToken);console.log('ATLAS_AUTH_ROTATION_OK');
+    const sc=async(user,t)=>authorize({identity:{userId:user._id},tenant:await store.findTenant(t.id),membership:await store.findMembership(t.id,user._id),permission:'feature.write',feature:'billing'});
+    // Explicit mapping keeps the real product database completely untouched.
+    const sandboxClient={db(name){if(name!=='saryuit_restaurant')throw new Error('Unexpected product database');return client.db(restaurant);}};
+    const ga=tenantCollection(sandboxClient,await sc(one,a),'billing_test');
+    const gb=tenantCollection(sandboxClient,await sc(two,b),'billing_test');
+    await ga.insertOne({reference:'same',amount:100});await gb.insertOne({reference:'same',amount:200});
+    assert.equal((await ga.findOne({reference:'same'})).amount,100);
+    assert.equal((await gb.findOne({reference:'same'})).amount,200);
+    assert.equal(await ga.findOne({tenantId:b.id}),null);
+    assert.equal((await ga.updateOne({tenantId:b.id},{amount:999})).matchedCount,0);
+    assert.equal((await gb.findOne({reference:'same'})).amount,200);
+    const changed=await service.updateTenant(admin,a.id,{revision:1,featureOverrides:{billing:false}});
+    assert.equal(changed.features.billing,false);assert.equal((await service.tenant(admin,b.id)).features.billing,true);
+    await assert.rejects(service.updateTenant(admin,a.id,{revision:1,name:'Stale'}),/REVISION_CONFLICT/);
+    assert.ok((await store.listAudit()).length>=4);
+    console.log('ATLAS_TRANSACTIONS_AND_TENANT_ISOLATION_OK');completed=true;
+  }finally{
+    let cleanupOK=true;
+    for(const [db,names] of [[core,allowedCore],[restaurant,['billing_test']]]){
+      for(const name of names){try{await client.db(db).collection(name).drop();}catch(e){if(e.code!==26){cleanupOK=false;console.error('Test collection cleanup failed:',db,name,e.name);}}}
+    }
+    await client.close();
+    if(!cleanupOK)throw new Error('Test cleanup incomplete');
+    if(completed)console.log('ATLAS_CORE_INTEGRATION_OK; isolated test collections removed');
+  }
+})().catch(e=>{console.error('Atlas integration failed:',e.name,e.code||'');process.exitCode=1;});

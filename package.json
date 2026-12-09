@@ -10,7 +10,8 @@
     "start": "node server.js",
     "dev": "node --watch --env-file-if-exists=.env server.js",
     "test": "node --test",
-    "db:configure": "node scripts/configure-db.js"
+    "db:configure": "node scripts/configure-db.js",
+    "test:atlas": "node scripts/verify-core-db.js"
   },
   "dependencies": {
     "mongodb": "7.10.0"
