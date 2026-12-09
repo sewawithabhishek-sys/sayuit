@@ -1,0 +1,1 @@
+module.exports = {apps:[{name:'saryuit-backend',script:'server.js',cwd:__dirname,node_args:'--env-file-if-exists=/home/ubuntu/.config/saryuit/backend.env',instances:1,exec_mode:'fork',autorestart:true,max_memory_restart:'250M',time:true,env:{NODE_ENV:'production',HOST:'127.0.0.1',PORT:5000}}]};
