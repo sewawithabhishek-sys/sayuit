@@ -10,11 +10,13 @@ const {authorize}=require('../src/core/access');
 const {tenantCollection}=require('../src/core/tenant-store');
 (async()=>{
   if(!process.env.MONGO_URI)throw new Error('Database configuration required');
-  const prefix='saryuit_test_'+randomUUID().replace(/-/g,'').slice(0,20);
+  // Atlas Free limits database names to 38 bytes; keep even the longest test name within that limit.
+  const prefix='st_'+randomUUID().replace(/-/g,'').slice(0,24);
   const core=prefix+'_core',restaurant=prefix+'_restaurant';
   const client=new MongoClient(process.env.MONGO_URI,{maxPoolSize:4,serverSelectionTimeoutMS:10000});
   const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events'];
-  let completed=false;
+  for(const name of [core,restaurant])assert.ok(Buffer.byteLength(name)<=38,'Atlas test database name too long');
+  let completed=false,primaryError;
   try{
     await client.connect();
     const store=mongoStore(client,core);await store.init();console.log('ATLAS_CORE_INDEXES_OK');
@@ -47,13 +49,15 @@ const {tenantCollection}=require('../src/core/tenant-store');
     await assert.rejects(service.updateTenant(admin,a.id,{revision:1,name:'Stale'}),/REVISION_CONFLICT/);
     assert.ok((await store.listAudit()).length>=4);
     console.log('ATLAS_TRANSACTIONS_AND_TENANT_ISOLATION_OK');completed=true;
+  }catch(e){
+    primaryError=e;console.error('Atlas test failed before cleanup:',e.name,e.code||'', e.name==='AssertionError'?e.message:'');throw e;
   }finally{
     let cleanupOK=true;
     for(const [db,names] of [[core,allowedCore],[restaurant,['billing_test']]]){
-      for(const name of names){try{await client.db(db).collection(name).drop();}catch(e){if(e.code!==26){cleanupOK=false;console.error('Test collection cleanup failed:',db,name,e.name);}}}
+      for(const name of names){try{const database=client.db(db);if(await database.listCollections({name},{nameOnly:true}).hasNext())await database.collection(name).drop();}catch(e){if(e.code!==26){cleanupOK=false;console.error('Test collection cleanup failed:',db,name,e.name,e.code||'');}}}
     }
     await client.close();
-    if(!cleanupOK)throw new Error('Test cleanup incomplete');
-    if(completed)console.log('ATLAS_CORE_INTEGRATION_OK; isolated test collections removed');
+    if(!cleanupOK&&!primaryError)throw new Error('Test cleanup incomplete');
+    if(completed&&cleanupOK)console.log('ATLAS_CORE_INTEGRATION_OK; isolated test collections removed');
   }
 })().catch(e=>{console.error('Atlas integration failed:',e.name,e.code||'');process.exitCode=1;});
