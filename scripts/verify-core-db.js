@@ -14,7 +14,7 @@ const {tenantCollection}=require('../src/core/tenant-store');
   const prefix='st_'+randomUUID().replace(/-/g,'').slice(0,24);
   const core=prefix+'_core',restaurant=prefix+'_restaurant';
   const client=new MongoClient(process.env.MONGO_URI,{maxPoolSize:4,serverSelectionTimeoutMS:10000});
-  const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events','config_versions','config_drafts','form_records','workflow_runs','notification_events','module_registry','attachments'];
+  const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events','config_versions','config_drafts','form_records','workflow_runs','notification_events','module_registry','attachments','admin_policy_versions','admin_templates','delegated_config_requests','admin_security'];
   for(const name of [core,restaurant])assert.ok(Buffer.byteLength(name)<=38,'Atlas test database name too long');
   let completed=false,primaryError;
   try{

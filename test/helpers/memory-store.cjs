@@ -2,7 +2,7 @@
 // In-memory contract double. Does not replace real MongoDB transaction/concurrency tests.
 const {CoreError}=require('../../src/core/validation');
 function memoryStore(){
-  let data={users:[],sessions:[],plans:[],tenants:[],memberships:[],domains:[],audit:[],versions:[],drafts:[],formRecords:[],workflowRuns:[],notifications:[],registry:[],attachments:[]};
+  let data={users:[],sessions:[],plans:[],tenants:[],memberships:[],domains:[],audit:[],versions:[],drafts:[],formRecords:[],workflowRuns:[],notifications:[],registry:[],attachments:[],adminVersions:[],adminTemplates:[],delegatedRequests:[],adminSecurity:[]};
   const clone=x=>structuredClone(x);
   const find=(n,id)=>clone(data[n].find(x=>x._id===id)||null);
   const select=(n,p=()=>true)=>clone(data[n].filter(p));
@@ -20,6 +20,12 @@ function memoryStore(){
     async createUser(x){return insert('users',x,['email']);},
     async listUsers(after){return list('users',after);},
     async updateUser(id,r,c){return update('users',id,r,c);},
+    async listAdminTemplates(after){return list('adminTemplates',after);},async createAdminTemplate(x){return insert('adminTemplates',x);},async updateAdminTemplate(id,r,c){return update('adminTemplates',id,r,c);},async createDelegatedRequest(x){return insert('delegatedRequests',x);},async findDelegatedRequest(id){return find('delegatedRequests',id);},async updateDelegatedRequest(id,r,c){return update('delegatedRequests',id,r,c);},async listDelegatedRequests(filter,{skip=0,limit=100}={}){return select('delegatedRequests',x=>Object.entries(filter).every(([k,v])=>x[k]===v)).sort((a,b)=>a._id.localeCompare(b._id)).slice(skip,skip+limit);},
+    async findAdminSecurity(id){return find('adminSecurity',id);},async createAdminSecurity(x){return insert('adminSecurity',x);},async updateAdminSecurity(id,r,c){return update('adminSecurity',id,r,c);},
+    async lockAccount(id,r){const a=data.users.find(x=>x._id===id&&x.revision===r&&x.status==='active');if(!a)throw new CoreError(401,'AUTH_REQUIRED');a.authEpoch=(a.authEpoch||0)+1;},async listUserSessions(id,now){return select('sessions',x=>x.userId===id&&x.absoluteExpiresAt>now&&x.refreshExpiresAt>now);},async revokeOwnedSession(id,sid){const n=data.sessions.length;data.sessions=data.sessions.filter(x=>x.userId!==id||x._id!==sid);return data.sessions.length<n;},async listAdminLoginHistory(id){return select('audit',x=>x.actorId===id&&x.action==='admin.login').sort((a,b)=>b.createdAt-a.createdAt).slice(0,50);},
+    async listPlatformAdmins(after){return list('users',after,x=>x.platformRole==='platform_admin');},async addAdminPolicyVersion(x){return insert('adminVersions',x);},async listAdminPolicyVersions(id){return select('adminVersions',x=>x.adminId===id).sort((a,b)=>b.revision-a.revision).slice(0,20);},
+    async lockAdmin(id,r){const a=data.users.find(x=>x._id===id&&x.revision===r&&x.platformRole==='platform_admin'&&x.status==='active');if(!a)throw new CoreError(401,'AUTH_REQUIRED');a.adminEpoch=(a.adminEpoch||0)+1;},
+    async scopedAdminRows(n,filter,{skip=0,limit=101,memberProducts}={}){const {matchesQuery}=require('../../src/core/delegation'),key=n==='audit_events'?'audit':n;return select(key,x=>matchesQuery(x,filter)&&(n!=='users'||memberProducts===undefined||data.memberships.some(m=>m.userId===x._id&&m.status==='active'&&memberProducts.includes(m.productId)))).sort((a,b)=>a._id.localeCompare(b._id)).slice(skip,skip+limit);},
     async createSession(x){return insert('sessions',x);},
     async findSession(hash,now){return select('sessions',x=>x.accessHash===hash&&x.accessExpiresAt>now&&x.absoluteExpiresAt>now)[0]||null;},
     async rotateSession(hash,now,changes){const x=data.sessions.find(x=>x.refreshHash===hash&&x.refreshExpiresAt>now&&x.absoluteExpiresAt>now);if(!x)return null;Object.assign(x,clone(changes));return clone(x);},

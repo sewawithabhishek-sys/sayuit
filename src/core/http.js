@@ -3,6 +3,8 @@ const {CoreError,fail}=require('./validation');
 const {makeAuth,makeLimiter,userView}=require('./auth');
 const {makeService}=require('./service');
 const {makeRuntime,demoActor}=require('./runtime');
+const {makeDelegation}=require('./delegation');
+const {makeSecurity}=require('./admin-security');
 const MAX_BODY=32768;
 const {ATTACHMENT_BODY}=require('./attachments');
 async function body(req,max=MAX_BODY){
@@ -14,9 +16,9 @@ async function body(req,max=MAX_BODY){
 }
 function bearer(req){const match=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'');if(!match)fail('AUTH_REQUIRED',401);return match[1];}
 const idPattern=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
-function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now}={}){
-  const auth=makeAuth(store,{clock}),service=makeService(store),rate=makeLimiter({limit:300,windowMs:60000}),passwordRate=makeLimiter({limit:4,windowMs:60000});
-  const runtime=makeRuntime(store);
+function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now,mfaKey}={}){
+  const auth=makeAuth(store,{clock,mfaKey}),security=makeSecurity(store,{clock,key:mfaKey}),service=makeService(store),rate=makeLimiter({limit:300,windowMs:60000}),passwordRate=makeLimiter({limit:4,windowMs:60000});
+  const runtime=makeRuntime(store),delegation=makeDelegation(store,{clock});
   let passwordOps=0;
   return async(req,url,send)=>{
     if(!await ready())fail('CORE_UNAVAILABLE',503);
@@ -25,14 +27,21 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
     const source=trustProxy&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)?
       String(req.headers['x-real-ip']||req.socket.remoteAddress).slice(0,100):req.socket.remoteAddress||'unknown';
     rate(source,clock());
-    if(path==='/api/v1/core/auth/login'&&method==='POST')return send(200,await auth.login(await body(req),source));
+    if(path==='/api/v1/core/auth/login'&&method==='POST')return send(200,await auth.login(await body(req),source,String(req.headers['user-agent']||'Unknown device').slice(0,300)));
     if(path==='/api/v1/core/auth/refresh'&&method==='POST')return send(200,await auth.refresh(await body(req)));
-    const token=bearer(req),{user}=await auth.authenticate(token);
+    const token=bearer(req),{user,sessionId}=await auth.authenticate(token);
     if(path==='/api/v1/core/auth/logout'&&method==='POST'){await auth.logout(token);return send(200,{status:'ok'});}
     if(path==='/api/v1/core/auth/change-password'&&method==='POST'){
       passwordRate(user._id,clock());if(passwordOps>=1)fail('TRY_LATER',429);passwordOps++;
       try{return send(200,await service.changePassword(user,await body(req)));}finally{passwordOps--;}
     }
+    if(path==='/api/v1/core/auth/security'&&method==='GET')return send(200,await security.status(user));
+    if(path==='/api/v1/core/auth/sessions'&&method==='GET')return send(200,await security.sessions(user,sessionId));
+    if(path==='/api/v1/core/auth/login-history'&&method==='GET')return send(200,await security.history(user));
+    let ownSession=/^\/api\/v1\/core\/auth\/sessions\/([^/]+)\/revoke$/.exec(path);
+    if(ownSession&&method==='POST'){require('./validation').object(await body(req),[]);return send(200,await security.revoke(user,ownSession[1]));}
+    const mfa=/^\/api\/v1\/core\/auth\/mfa\/(begin|confirm|disable)$/.exec(path);
+    if(mfa&&method==='POST'){passwordRate(user._id,clock());if(passwordOps>=1)fail('TRY_LATER',429);passwordOps++;try{return send(200,await security[mfa[1]](user,await body(req)));}finally{passwordOps--;}}
     if(path==='/api/v1/core/me'&&method==='GET')return send(200,userView(user));
     if(path==='/api/v1/core/my-tenants'&&method==='GET')return send(200,await service.myTenants(user));
     let match=/^\/api\/v1\/core\/tenants\/([^/]+)\/config$/.exec(path);
@@ -53,9 +62,53 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
       if(op==='attachments'&&!rid&&method==='POST')return send(201,await runtime.uploadAttachment(user,id,await body(req,ATTACHMENT_BODY)));
       if(op==='attachments'&&!rid&&method==='GET')return send(200,await runtime.getAttachment(user,id,q));
     }
+    if(path==='/api/v1/core/delegated/access'&&method==='GET')return send(200,delegation.access(user));
+    if(path==='/api/v1/core/delegated/config-requests'&&method==='GET')return send(200,await delegation.requests(user,url.searchParams.get('tenantId'),Number(url.searchParams.get('page')||0)));
+    match=/^\/api\/v1\/core\/delegated\/config-requests\/([^/]+)\/decide$/.exec(path);
+    if(match&&method==='POST')return send(200,await delegation.decideConfig(user,match[1],await body(req)));
+    match=/^\/api\/v1\/core\/delegated\/configuration\/([^/]+)\/request$/.exec(path);
+    if(match&&method==='POST')return send(201,await delegation.requestConfig(user,match[1],await body(req)));
+    match=/^\/api\/v1\/core\/delegated\/([a-z]+)\/([^/]+)\/archive$/.exec(path);
+    if(match&&method==='POST')return send(200,await delegation.archive(user,match[1],match[2],await body(req)));
+    match=/^\/api\/v1\/core\/delegated\/([a-z]+)(?:\/([^/]+))?$/.exec(path);
+    if(match){
+      const [,section,id]=match;
+      if(id&&!idPattern.test(id))fail('NOT_FOUND',404);
+      if(method==='GET'&&id)return send(200,await delegation.detail(user,section,id));
+      if(method==='GET'&&!id){const action=url.searchParams.get('action')||'view';if(!['view','export'].includes(action))fail('ACTION_DENIED',403);return send(200,await delegation.listRows(user,section,{action,page:Number(url.searchParams.get('page')||0)}));}
+      if(method==='PATCH'&&id)return send(200,await delegation.edit(user,section,id,await body(req)));
+      if(method==='POST'&&!id){if(section==='users'){if(passwordOps>=1)fail('TRY_LATER',429);passwordOps++;try{return send(201,await delegation.create(user,section,await body(req)));}finally{passwordOps--;}}return send(201,await delegation.create(user,section,await body(req)));}
+    }
     if(user.platformRole!=='superadmin')fail('FORBIDDEN',403);
     const root='/api/v1/core/admin';
     const after=url.searchParams.get('after')||undefined;if(after&&!idPattern.test(after))fail('INVALID_CURSOR');
+    if(path===root+'/platform-admin-schema'&&method==='GET')return send(200,delegation.schema(user));
+    if(path===root+'/admin-templates'){
+      if(method==='GET')return send(200,await delegation.templates(user,after));
+      if(method==='POST')return send(201,await delegation.saveTemplate(user,await body(req)));
+    }
+    match=/^\/api\/v1\/core\/admin\/admin-templates\/([^/]+)$/.exec(path);
+    if(match&&method==='PATCH')return send(200,await delegation.saveTemplate(user,await body(req),match[1]));
+    if(path===root+'/config-requests'&&method==='GET')return send(200,await delegation.requests(user,url.searchParams.get('tenantId'),Number(url.searchParams.get('page')||0)));
+    match=/^\/api\/v1\/core\/admin\/config-requests\/([^/]+)\/decide$/.exec(path);
+    if(match&&method==='POST')return send(200,await delegation.decideConfig(user,match[1],await body(req)));
+    if(path===root+'/platform-admin-records'&&method==='GET')return send(200,await delegation.choices(user,url.searchParams.get('section'),Number(url.searchParams.get('page')||0)));
+    match=/^\/api\/v1\/core\/admin\/platform-admins\/([^/]+)\/(sessions|login-history)(?:\/([^/]+)\/revoke)?$/.exec(path);
+    if(match&&idPattern.test(match[1])){
+      if(method==='GET'&&!match[3])return send(200,await (match[2]==='sessions'?security.sessions(user,sessionId,match[1]):security.history(user,match[1])));
+      if(method==='POST'&&match[2]==='sessions'&&match[3]){require('./validation').object(await body(req),[]);return send(200,await security.revoke(user,match[3],match[1]));}
+    }
+    if(path===root+'/platform-admins'){
+      if(method==='GET')return send(200,await delegation.admins(user,after));
+      if(method==='POST'){if(passwordOps>=1)fail('TRY_LATER',429);passwordOps++;try{return send(201,await delegation.createAdmin(user,await body(req)));}finally{passwordOps--;}}
+    }
+    match=/^\/api\/v1\/core\/admin\/platform-admins\/([^/]+)(?:\/(history|preview))?$/.exec(path);
+    if(match&&idPattern.test(match[1])){
+      const [,id,op]=match;
+      if(!op&&method==='PATCH')return send(200,await delegation.updateAdmin(user,id,await body(req)));
+      if(op==='history'&&method==='GET')return send(200,await delegation.history(user,id));
+      if(op==='preview'&&method==='GET')return send(200,await delegation.preview(user,id,url.searchParams.get('section'),Number(url.searchParams.get('page')||0)));
+    }
     if(path===root+'/products'&&method==='GET')return send(200,service.products(user));
     match=/^\/api\/v1\/core\/admin\/products\/([^/]+)\/modules$/.exec(path);
     if(match&&idPattern.test(match[1])&&method==='POST')return send(201,await service.registerModule(user,match[1],await body(req)));

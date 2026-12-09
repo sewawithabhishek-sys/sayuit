@@ -30,10 +30,10 @@ function makeService(store,{resolveTxt}={}){
   const write=(user,fn)=>{platform(user);return store.atomic(fn);};
   async function createUser(user,body){
     platform(user);v.object(body,['email','name','password']);const passwordHash=await hashPassword(body.password);
-    return write(user,async tx=>{const record=newUser({...body,passwordHash});await tx.createUser(record);await audit(tx,user,'user.created',record._id);return userView(record);});
+    return write(user,async tx=>{const record={...newUser({...body,passwordHash}),createdBy:user._id};await tx.createUser(record);await audit(tx,user,'user.created',record._id);return userView(record);});
   }
   async function createPlan(user,body){
-    const fields=planFields(body);return write(user,async tx=>{const plan={_id:randomUUID(),...fields,revision:1,createdAt:new Date()};await tx.createPlan(plan);await audit(tx,user,'plan.created',plan._id);return plan;});
+    const fields=planFields(body);return write(user,async tx=>{const plan={_id:randomUUID(),...fields,revision:1,createdBy:user._id,createdAt:new Date()};await tx.createPlan(plan);await audit(tx,user,'plan.created',plan._id);return plan;});
   }
   async function updatePlan(user,planId,body){
     const fields=planFields(body,true);const expected=revision(body.revision);
@@ -48,8 +48,8 @@ function makeService(store,{resolveTxt}={}){
       const owner=requireFound(await tx.findUser(ownerId));if(owner.status!=='active'||owner.platformRole!=='user')v.fail('INVALID_OWNER');
       const plan=requireFound(await tx.findPlan(id(body.planId)));if(plan.productId!==p||plan.status!=='active')v.fail('INVALID_PLAN');
       const tenantId=randomUUID();
-      const t={_id:tenantId,id:tenantId,productId:p,slug,name,status:'active',planId:plan._id,planRevision:plan.revision,planFeatures:plan.features,featureOverrides:overrides,subscription:sub,settings,roles,revision:1,createdAt:new Date()};
-      await tx.createTenant(t);await tx.rememberConfig(snapshot(t,user._id,'initial'));await tx.createMembership({_id:randomUUID(),tenantId,productId:p,userId:ownerId,role:'owner',status:'active',revision:1,createdAt:new Date()});await audit(tx,user,'tenant.created',tenantId,t);return tenantView(t);
+      const t={_id:tenantId,id:tenantId,productId:p,slug,name,status:'active',planId:plan._id,planRevision:plan.revision,planFeatures:plan.features,featureOverrides:overrides,subscription:sub,settings,roles,revision:1,createdBy:user._id,createdAt:new Date()};
+      await tx.createTenant(t);await tx.rememberConfig(snapshot(t,user._id,'initial'));await tx.createMembership({_id:randomUUID(),tenantId,productId:p,userId:ownerId,role:'owner',status:'active',revision:1,createdBy:user._id,createdAt:new Date()});await audit(tx,user,'tenant.created',tenantId,t);return tenantView(t);
     });
   }
   async function updateTenant(user,tenantId,body){
@@ -83,7 +83,7 @@ function makeService(store,{resolveTxt}={}){
       const t=requireFound(await tx.findTenant(tenantId)),account=requireFound(await tx.findUser(memberId));
       if(account.status!=='active'||account.platformRole!=='user')v.fail('INVALID_MEMBER');
       if(!v.baseRoles.includes(role)&&!Object.hasOwn(t.roles,role))v.fail('UNKNOWN_ROLE');
-      const doc={_id:randomUUID(),tenantId,productId:t.productId,userId:memberId,role,status:'active',revision:1,createdAt:new Date()};
+      const doc={_id:randomUUID(),tenantId,productId:t.productId,userId:memberId,role,status:'active',revision:1,createdBy:user._id,createdAt:new Date()};
       // Touch tenant revision to serialize membership/role definition changes.
       await tx.updateTenant(tenantId,t.revision,{updatedAt:new Date()});await tx.createMembership(doc);await audit(tx,user,'member.created',doc._id,t);return doc;
     });
@@ -101,7 +101,7 @@ function makeService(store,{resolveTxt}={}){
   async function addDomain(user,tenantId,body){
     v.object(body,['hostname']);const hostname=v.hostname(body.hostname);
     if(['saryuit.com','www.saryuit.com','server.saryuit.com','admin.saryuit.com'].includes(hostname))v.fail('RESERVED_DOMAIN');
-    return write(user,async tx=>{const t=requireFound(await tx.findTenant(tenantId));const d={_id:randomUUID(),tenantId,productId:t.productId,hostname,status:'pending_verification',verification:challenge(hostname),createdAt:new Date()};await tx.createDomain(d);await audit(tx,user,'domain.requested',d._id,t);return d;});
+    return write(user,async tx=>{const t=requireFound(await tx.findTenant(tenantId));const d={_id:randomUUID(),tenantId,productId:t.productId,hostname,status:'pending_verification',verification:challenge(hostname),createdBy:user._id,createdAt:new Date()};await tx.createDomain(d);await audit(tx,user,'domain.requested',d._id,t);return d;});
   }
   async function issueDomainChallenge(user,tenantId,domainId){
     return write(user,async tx=>{
@@ -162,4 +162,4 @@ function makeService(store,{resolveTxt}={}){
     audit:(user,after)=>{platform(user);return store.listAudit(after);}
   };
 }
-module.exports={makeService,tenantView};
+module.exports={makeService,tenantView,validateWorkflowRoles};

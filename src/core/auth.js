@@ -25,11 +25,12 @@ function makeLimiter({limit=6,windowMs=60000,maxKeys=10000}={}){
     if(++state.n>limit)v.fail('TRY_LATER',429);
   };
 }
-function makeAuth(store,{clock=Date.now}={}){
+function makeAuth(store,{clock=Date.now,mfaKey}={}){
+  const security=require('./admin-security').makeSecurity(store,{clock,key:mfaKey});
   const limit=makeLimiter(), sourceLimit=makeLimiter({limit:60});
   let inFlight=0;
-  async function login(input,source='local'){
-    v.object(input,['email','password']);const email=v.email(input.email);
+  async function login(input,source='local',device='Unknown device'){
+    v.object(input,['email','password','code']);const email=v.email(input.email);
     if(typeof input.password!=='string'||Buffer.byteLength(input.password)>256)v.fail('INVALID_CREDENTIALS',401);
     const now=clock();sourceLimit(source,now);limit(email,now);
     if(inFlight>=2)v.fail('TRY_LATER',429);inFlight++;
@@ -37,8 +38,19 @@ function makeAuth(store,{clock=Date.now}={}){
       const user=await store.findUserByEmail(email);
       const ok=await verifyPassword(input.password,user?.passwordHash||dummy);
       if(!ok||!user||user.status!=='active')v.fail('INVALID_CREDENTIALS',401);
+      if(user.platformRole==='platform_admin')require('./delegation').activePolicy(user,now);
       const accessToken=token(),refreshToken=token();
-      await store.createSession({_id:randomUUID(),userId:user._id,userRevision:user.revision,accessHash:hashToken(accessToken),refreshHash:hashToken(refreshToken),accessExpiresAt:new Date(now+ACCESS_MS),refreshExpiresAt:new Date(now+REFRESH_MS),absoluteExpiresAt:new Date(now+MAX_SESSION_MS),createdAt:new Date(now)});
+      const session={_id:randomUUID(),userId:user._id,userRevision:user.revision,accessHash:hashToken(accessToken),refreshHash:hashToken(refreshToken),accessExpiresAt:new Date(now+ACCESS_MS),refreshExpiresAt:new Date(now+REFRESH_MS),absoluteExpiresAt:new Date(now+MAX_SESSION_MS),createdAt:new Date(now),lastSeenAt:new Date(now),source:String(source).slice(0,100),device:String(device).slice(0,300)};
+      if(['superadmin','platform_admin'].includes(user.platformRole)){
+        await store.atomic(async tx=>{
+          const fresh=await tx.findUser(user._id);if(!fresh||fresh.status!=='active'||fresh.revision!==user.revision)v.fail('AUTH_REQUIRED',401);
+          if(fresh.platformRole==='platform_admin')require('./delegation').activePolicy(fresh,clock());
+          await tx.lockAccount(fresh._id,fresh.revision);
+          await security.consume(tx,fresh,input.code);
+          await tx.createSession(session);
+          await tx.addAudit({_id:randomUUID(),actorId:user._id,action:'admin.login',targetId:user._id,tenantId:null,productId:null,createdAt:new Date(now),source:session.source,device:session.device});
+        });
+      }else await store.createSession(session);
       return {accessToken,refreshToken,expiresIn:ACCESS_MS/1000,user:userView(user)};
     }finally{inFlight--;}
   }
@@ -48,15 +60,17 @@ function makeAuth(store,{clock=Date.now}={}){
     if(!session)v.fail('AUTH_REQUIRED',401);
     const user=await store.findUser(session.userId);
     if(!user||user.status!=='active'||user.revision!==session.userRevision)v.fail('AUTH_REQUIRED',401);
+    if(user.platformRole==='platform_admin'){try{require('./delegation').activePolicy(user,clock());}catch(e){if(!(e instanceof v.CoreError))throw e;await store.revokeSession(session._id);v.fail('AUTH_REQUIRED',401);}}
     return {user,sessionId:session._id};
   }
   async function refresh(input){
     v.object(input,['refreshToken']);if(!validToken(input.refreshToken))v.fail('INVALID_SESSION',401);
     const now=clock(), accessToken=token(),refreshToken=token();
-    const session=await store.rotateSession(hashToken(input.refreshToken),new Date(now),{accessHash:hashToken(accessToken),refreshHash:hashToken(refreshToken),accessExpiresAt:new Date(now+ACCESS_MS),refreshExpiresAt:new Date(now+REFRESH_MS)});
+    const session=await store.rotateSession(hashToken(input.refreshToken),new Date(now),{accessHash:hashToken(accessToken),refreshHash:hashToken(refreshToken),accessExpiresAt:new Date(now+ACCESS_MS),refreshExpiresAt:new Date(now+REFRESH_MS),lastSeenAt:new Date(now)});
     if(!session)v.fail('INVALID_SESSION',401);
     const user=await store.findUser(session.userId);
     if(!user||user.status!=='active'||user.revision!==session.userRevision){await store.revokeSession(session._id);v.fail('INVALID_SESSION',401);}
+    if(user.platformRole==='platform_admin'){try{require('./delegation').activePolicy(user,now);}catch(e){if(!(e instanceof v.CoreError))throw e;await store.revokeSession(session._id);v.fail('INVALID_SESSION',401);}}
     return {accessToken,refreshToken,expiresIn:ACCESS_MS/1000,user:userView(user)};
   }
   async function logout(accessToken){const {sessionId}=await authenticate(accessToken);await store.revokeSession(sessionId);}

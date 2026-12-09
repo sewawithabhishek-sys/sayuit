@@ -19,6 +19,14 @@ async function initIndexes(db){
   await db.collection('module_registry').createIndex({productId:1,key:1},{unique:true,name:'product_module_key'});
   await db.collection('attachments').createIndex({tenantId:1},{name:'tenant_attachment_quota'});
   await db.collection('attachments').createIndex({expiresAt:1},{expireAfterSeconds:0,name:'unlinked_attachment_ttl'});
+  await db.collection('users').createIndex({platformRole:1,_id:1},{name:'platform_admin_list'});
+  await db.collection('memberships').createIndex({userId:1,productId:1,status:1},{name:'member_product_scope'});
+  await db.collection('admin_policy_versions').createIndex({adminId:1,revision:-1},{unique:true,name:'admin_policy_revision'});
+  await db.collection('admin_templates').createIndex({createdAt:1},{name:'admin_template_created'});
+  await db.collection('delegated_config_requests').createIndex({tenantId:1,createdBy:1,_id:1},{name:'delegated_requests_scope'});
+  await db.collection('admin_security').createIndex({enabled:1},{name:'admin_security_enabled'});
+  await db.collection('sessions').createIndex({userId:1,refreshExpiresAt:1},{name:'session_owner_expiry'});
+  await db.collection('audit_events').createIndex({actorId:1,action:1,createdAt:-1},{name:'admin_login_history'});
 }
 function mongoStore(client,dbName='saryuit_core',session){
   const db=client.db(dbName),c=n=>db.collection(n),o=session?{session}:{};
@@ -42,6 +50,17 @@ function mongoStore(client,dbName='saryuit_core',session){
     findUserByEmail:email=>c('users').findOne({email},o),findUser:id=>byId('users',id),
     createUser:doc=>insert('users',doc),
     listUsers:after=>list('users',after?{_id:{$gt:after}}:{}),updateUser:(id,revision,changes)=>update('users',id,revision,changes),
+    findAdminSecurity:id=>byId('admin_security',id),createAdminSecurity:x=>insert('admin_security',x),updateAdminSecurity:(id,r,changes)=>update('admin_security',id,r,changes),
+    async lockAccount(id,revision){const result=await c('users').updateOne({_id:id,revision,status:'active'},{$inc:{authEpoch:1}},o);if(!result.matchedCount)throw new CoreError(401,'AUTH_REQUIRED');},
+    listUserSessions:(id,now)=>c('sessions').find({userId:id,absoluteExpiresAt:{$gt:now},refreshExpiresAt:{$gt:now}},o).sort({createdAt:-1}).limit(100).toArray(),
+    async revokeOwnedSession(userId,id){return (await c('sessions').deleteOne({_id:id,userId},o)).deletedCount===1;},
+    listAdminLoginHistory:id=>c('audit_events').find({actorId:id,action:'admin.login'},o).sort({createdAt:-1}).limit(50).toArray(),
+    listPlatformAdmins:after=>list('users',{platformRole:'platform_admin',...(after?{_id:{$gt:after}}:{})}),
+    listAdminTemplates:after=>list('admin_templates',after?{_id:{$gt:after}}:{}),createAdminTemplate:doc=>insert('admin_templates',doc),updateAdminTemplate:(id,r,c)=>update('admin_templates',id,r,c),
+    createDelegatedRequest:doc=>insert('delegated_config_requests',doc),findDelegatedRequest:id=>byId('delegated_config_requests',id),updateDelegatedRequest:(id,r,c)=>update('delegated_config_requests',id,r,c),listDelegatedRequests:(filter,{skip=0,limit=100}={})=>c('delegated_config_requests').find(filter,o).sort({_id:1}).skip(skip).limit(limit).toArray(),
+    addAdminPolicyVersion:doc=>insert('admin_policy_versions',doc),listAdminPolicyVersions:id=>c('admin_policy_versions').find({adminId:id},o).sort({revision:-1}).limit(20).toArray(),
+    async lockAdmin(id,revision){const result=await c('users').updateOne({_id:id,revision,platformRole:'platform_admin',status:'active'},{$inc:{adminEpoch:1}},o);if(!result.matchedCount)throw new CoreError(401,'AUTH_REQUIRED');},
+    async scopedAdminRows(n,filter,{skip=0,limit=101,memberProducts}={}){if(!['tenants','plans','users','memberships','domains','audit_events'].includes(n))throw new CoreError(403,'ACTION_DENIED');if(n==='users'&&memberProducts!==undefined){return c(n).aggregate([{$match:filter},{$lookup:{from:'memberships',let:{uid:'$_id'},pipeline:[{$match:{status:'active',productId:{$in:memberProducts},$expr:{$eq:['$userId','$uid']}}},{$limit:1}],as:'_membershipScope'}},{$match:{'_membershipScope.0':{$exists:true}}},{$unset:'_membershipScope'},{$sort:{_id:1}},{$skip:skip},{$limit:limit}],o).toArray();}return c(n).find(filter,o).sort({_id:1}).skip(skip).limit(limit).toArray();},
     createSession:doc=>insert('sessions',doc),
     findSession:(accessHash,now)=>c('sessions').findOne({accessHash,accessExpiresAt:{$gt:now},absoluteExpiresAt:{$gt:now}},o),
     rotateSession:(refreshHash,now,changes)=>c('sessions').findOneAndUpdate({refreshHash,refreshExpiresAt:{$gt:now},absoluteExpiresAt:{$gt:now}},{$set:changes},{...o,returnDocument:'after'}),
