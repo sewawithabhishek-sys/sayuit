@@ -64,6 +64,16 @@ function makeCoreHttp(store,{ready=async()=>true,trustProxy=false,clock=Date.now
       if(sub==='domains'&&!memberId&&method==='GET')return send(200,await service.domains(user,tenantId));
       if(sub==='domains'&&!memberId&&method==='POST')return send(201,await service.addDomain(user,tenantId,await body(req)));
     }
+    match=/^\/api\/v1\/core\/admin\/tenants\/([^/]+)\/config\/(draft|history|publish|rollback|preview-rules)$/.exec(path);
+    if(match&&idPattern.test(match[1])){
+      const [,tenantId,op]=match;
+      if(op==='draft'&&method==='GET')return send(200,await service.configDraft(user,tenantId));
+      if(op==='draft'&&method==='POST')return send(200,await service.saveDraft(user,tenantId,await body(req)));
+      if(op==='history'&&method==='GET')return send(200,await service.configHistory(user,tenantId,url.searchParams.get('before')));
+      if(op==='publish'&&method==='POST')return send(200,await service.publishDraft(user,tenantId,await body(req)));
+      if(op==='rollback'&&method==='POST')return send(200,await service.rollbackConfig(user,tenantId,await body(req)));
+      if(op==='preview-rules'&&method==='POST')return send(200,await service.previewRules(user,tenantId,await body(req)));
+    }
     if(path===root+'/audit'&&method==='GET')return send(200,await service.audit(user,after));
     fail('NOT_FOUND',404);
   };

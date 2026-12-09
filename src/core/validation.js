@@ -49,7 +49,7 @@ function roles(p,value){
   }return result;
 }
 function settings(p,value){
-  object(value,['branding','locale','currency','timezone','modules','customFields','workflows','navigation']);
+  object(value,['branding','locale','currency','timezone','modules','customFields','workflows','navigation','businessRules']);
   const out={};
   if(Object.hasOwn(value,'branding')){
     const b=object(value.branding,['displayName','logoUrl','primaryColor','accentColor','invoiceFooter']);
@@ -91,6 +91,7 @@ function settings(p,value){
     if(!Array.isArray(value.navigation)||value.navigation.length>50)fail();
     const seen=new Set();out.navigation=value.navigation.map(n=>{object(n,['feature','label','order']);if(!Object.hasOwn(product(p).features,n.feature)||seen.has(n.feature))fail();seen.add(n.feature);return {feature:n.feature,label:str(n.label,1,80),order:integer(n.order,0,1000)};});
   }
+  if(Object.hasOwn(value,'businessRules'))out.businessRules=require('./rules').validateRules(p,value.businessRules);
   if(Buffer.byteLength(JSON.stringify(out))>24000)fail('CONFIG_TOO_LARGE');
   return out;
 }

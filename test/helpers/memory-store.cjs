@@ -2,7 +2,7 @@
 // In-memory contract double. Does not replace real MongoDB transaction/concurrency tests.
 const {CoreError}=require('../../src/core/validation');
 function memoryStore(){
-  let data={users:[],sessions:[],plans:[],tenants:[],memberships:[],domains:[],audit:[]};
+  let data={users:[],sessions:[],plans:[],tenants:[],memberships:[],domains:[],audit:[],versions:[],drafts:[]};
   const clone=x=>structuredClone(x);
   const find=(n,id)=>clone(data[n].find(x=>x._id===id)||null);
   const select=(n,p=()=>true)=>clone(data[n].filter(p));
@@ -32,6 +32,12 @@ function memoryStore(){
     async countRole(id,role){return data.memberships.filter(x=>x.tenantId===id&&x.role===role&&x.status==='active').length;},
     async createMembership(x){return insert('memberships',x,['tenantId','userId']);},async updateMembership(id,r,c){return update('memberships',id,r,c);},
     async createDomain(x){return insert('domains',x,['hostname']);},async listDomains(id){return select('domains',x=>x.tenantId===id);},
+    async rememberConfig(x){if(!data.versions.some(y=>y._id===x._id))return insert('versions',x);},
+    async listConfigVersions(id,before){return select('versions',x=>x.tenantId===id&&(!before||x.tenantRevision<before)).sort((a,b)=>b.tenantRevision-a.tenantRevision).slice(0,20);},
+    async findConfigVersion(id,r){return select('versions',x=>x.tenantId===id&&x.tenantRevision===r)[0]||null;},
+    async findConfigDraft(id){return find('drafts',id);},
+    async saveConfigDraft(doc,r){if(r===0){if(find('drafts',doc._id))throw new CoreError(409,'DRAFT_CONFLICT');return insert('drafts',doc);}const {revision,_id,...changes}=doc;return update('drafts',_id,r,changes);},
+    async removeConfigDraft(id,r){if(!data.drafts.some(x=>x._id===id&&x.revision===r))throw new CoreError(409,'DRAFT_CONFLICT');data.drafts=data.drafts.filter(x=>x._id!==id);},
     async addAudit(x){return insert('audit',x);},async listAudit(after){return list('audit',after);},
     snapshot:()=>clone(data)
   };return store;

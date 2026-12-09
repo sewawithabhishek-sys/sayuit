@@ -14,7 +14,7 @@ const {tenantCollection}=require('../src/core/tenant-store');
   const prefix='st_'+randomUUID().replace(/-/g,'').slice(0,24);
   const core=prefix+'_core',restaurant=prefix+'_restaurant';
   const client=new MongoClient(process.env.MONGO_URI,{maxPoolSize:4,serverSelectionTimeoutMS:10000});
-  const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events'];
+  const allowedCore=['users','sessions','plans','tenants','memberships','domains','audit_events','config_versions','config_drafts'];
   for(const name of [core,restaurant])assert.ok(Buffer.byteLength(name)<=38,'Atlas test database name too long');
   let completed=false,primaryError;
   try{
@@ -48,7 +48,23 @@ const {tenantCollection}=require('../src/core/tenant-store');
     assert.equal(changed.features.billing,false);assert.equal((await service.tenant(admin,b.id)).features.billing,true);
     await assert.rejects(service.updateTenant(admin,a.id,{revision:1,name:'Stale'}),/REVISION_CONFLICT/);
     assert.ok((await store.listAudit()).length>=4);
-    console.log('ATLAS_TRANSACTIONS_AND_TENANT_ISOLATION_OK');completed=true;
+    console.log('ATLAS_TRANSACTIONS_AND_TENANT_ISOLATION_OK');
+    const conf=await service.configDraft(admin,a.id);
+    const draft=await service.saveDraft(admin,a.id,{baseRevision:conf.tenantRevision,draftRevision:0,config:{...conf.published,featureOverrides:{billing:true},settings:{businessRules:[{key:'limit',module:'billing',label:'Limit',enabled:true,condition:{field:'amount',op:'gt',value:100},action:{type:'restrict',value:'Limit exceeded'}}]}}});
+    assert.equal((await service.tenant(admin,a.id)).features.billing,false);
+    assert.equal((await service.previewRules(admin,a.id,{source:'draft',module:'billing',input:{amount:200}})).actions.length,1);
+    const request={baseRevision:conf.tenantRevision,draftRevision:draft.revision};
+    const publishes=await Promise.allSettled([service.publishDraft(admin,a.id,request),service.publishDraft(admin,a.id,request)]);
+    assert.equal(publishes.filter(x=>x.status==='fulfilled').length,1);
+    const published=publishes.find(x=>x.status==='fulfilled').value;
+    assert.equal(published.features.billing,true);
+    assert.equal((await service.configHistory(admin,a.id)).versions.length,3);
+    assert.equal((await service.configDraft(admin,b.id)).draft,null);
+    const rollback=await service.rollbackConfig(admin,a.id,{revision:published.revision,targetRevision:conf.tenantRevision});
+    assert.equal(rollback.features.billing,false);
+    assert.equal((await service.tenant(admin,b.id)).features.billing,true);
+    assert.equal((await gb.findOne({reference:'same'})).amount,200);
+    console.log('ATLAS_CONFIG_VERSION_CONCURRENCY_AND_ROLLBACK_OK');completed=true;
   }catch(e){
     primaryError=e;console.error('Atlas test failed before cleanup:',e.name,e.code||'', e.name==='AssertionError'?e.message:'');throw e;
   }finally{

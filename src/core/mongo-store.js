@@ -10,6 +10,8 @@ async function initIndexes(db){
   await db.collection('plans').createIndex({productId:1,slug:1},{unique:true,name:'unique_plan_slug'});
   await db.collection('audit_events').createIndex({createdAt:-1,_id:-1},{name:'audit_time'});
   await db.collection('memberships').createIndex({tenantId:1,role:1},{name:'tenant_roles'});
+  await db.collection('config_versions').createIndex({tenantId:1,tenantRevision:-1},{unique:true,name:'tenant_config_revision'});
+  try{await db.createCollection('config_drafts');}catch(e){if(e.code!==48)throw e;}
 }
 function mongoStore(client,dbName='saryuit_core',session){
   const db=client.db(dbName),c=n=>db.collection(n),o=session?{session}:{};
@@ -42,6 +44,12 @@ function mongoStore(client,dbName='saryuit_core',session){
     createMembership:doc=>insert('memberships',doc),
     updateMembership:(id,revision,changes)=>update('memberships',id,revision,changes),
     createDomain:doc=>insert('domains',doc),listDomains:tenantId=>list('domains',{tenantId}),
+    rememberConfig:doc=>c('config_versions').updateOne({_id:doc._id},{$setOnInsert:doc},{...o,upsert:true}),
+    listConfigVersions:(tenantId,before)=>c('config_versions').find({tenantId,...(before?{tenantRevision:{$lt:before}}:{})},o).sort({tenantRevision:-1}).limit(20).toArray(),
+    findConfigVersion:(tenantId,r)=>c('config_versions').findOne({tenantId,tenantRevision:r},o),
+    findConfigDraft:tenantId=>byId('config_drafts',tenantId),
+    async saveConfigDraft(doc,expected){if(expected===0){try{return await insert('config_drafts',doc);}catch(e){if(e.code===11000)throw new CoreError(409,'DRAFT_CONFLICT');throw e;}}return update('config_drafts',doc._id,expected,{baseRevision:doc.baseRevision,config:doc.config,updatedAt:doc.updatedAt,actorId:doc.actorId});},
+    async removeConfigDraft(tenantId,revision){const r=await c('config_drafts').deleteOne({_id:tenantId,revision},o);if(!r.deletedCount)throw new CoreError(409,'DRAFT_CONFLICT');},
     addAudit:doc=>insert('audit_events',doc),
     listAudit:(after)=>list('audit_events',after?{_id:{$gt:after}}:{})
   };

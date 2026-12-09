@@ -4,12 +4,13 @@ const v=require('./validation');
 const {product,listProducts,resolveFeatures}=require('./catalog');
 const {hashPassword,verifyPassword,newUser,userView}=require('./auth');
 const {authorize}=require('./access');
+const {snapshot,makeVersionService}=require('./versions');
 function revision(x){return v.integer(x,1,2147483646);}
 function id(x){return v.str(x,1,128);}
 function requireFound(x){if(!x)v.fail('NOT_FOUND',404);return x;}
 function platform(user){if(user?.status!=='active'||user.platformRole!=='superadmin')v.fail('FORBIDDEN',403);}
 function tenantView(t){return {id:t._id,productId:t.productId,slug:t.slug,name:t.name,status:t.status,planId:t.planId,planRevision:t.planRevision,subscription:t.subscription,features:resolveFeatures(t.productId,t.planFeatures,t.featureOverrides),featureOverrides:t.featureOverrides,settings:t.settings,roles:t.roles,revision:t.revision};}
-function validateWorkflowRoles(settings,roles){for(const w of settings.workflows||[])for(const step of w.steps){if(!v.baseRoles.includes(step.approvalRole)&&!Object.hasOwn(roles,step.approvalRole))v.fail('UNKNOWN_WORKFLOW_ROLE');}}
+function validateWorkflowRoles(settings,roles){for(const w of settings.workflows||[])for(const step of w.steps){if(!v.baseRoles.includes(step.approvalRole)&&!Object.hasOwn(roles,step.approvalRole))v.fail('UNKNOWN_WORKFLOW_ROLE');}for(const rule of settings.businessRules||[])if(rule.enabled&&rule.action.type==='require_approval'&&!(settings.workflows||[]).some(w=>w.enabled&&w.key===rule.action.value&&w.module===rule.module))v.fail('UNKNOWN_RULE_WORKFLOW');}
 function planFields(body,partial=false){
   v.object(body,partial?['revision','name','features','priceMinor','currency','interval','status']:['productId','slug','name','features','priceMinor','currency','interval']);
   const p=partial?null:v.productId(body.productId);
@@ -46,7 +47,7 @@ function makeService(store){
       const plan=requireFound(await tx.findPlan(id(body.planId)));if(plan.productId!==p||plan.status!=='active')v.fail('INVALID_PLAN');
       const tenantId=randomUUID();
       const t={_id:tenantId,id:tenantId,productId:p,slug,name,status:'active',planId:plan._id,planRevision:plan.revision,planFeatures:plan.features,featureOverrides:overrides,subscription:sub,settings,roles,revision:1,createdAt:new Date()};
-      await tx.createTenant(t);await tx.createMembership({_id:randomUUID(),tenantId,productId:p,userId:ownerId,role:'owner',status:'active',revision:1,createdAt:new Date()});await audit(tx,user,'tenant.created',tenantId,t);return tenantView(t);
+      await tx.createTenant(t);await tx.rememberConfig(snapshot(t,user._id,'initial'));await tx.createMembership({_id:randomUUID(),tenantId,productId:p,userId:ownerId,role:'owner',status:'active',revision:1,createdAt:new Date()});await audit(tx,user,'tenant.created',tenantId,t);return tenantView(t);
     });
   }
   async function updateTenant(user,tenantId,body){
@@ -67,7 +68,11 @@ function makeService(store){
         const plan=requireFound(await tx.findPlan(id(body.planId)));if(plan.productId!==p||plan.status!=='active')v.fail('INVALID_PLAN');
         changes.planId=plan._id;changes.planRevision=plan.revision;changes.planFeatures=plan.features;
       }
-      const t=await tx.updateTenant(tenantId,expected,changes);await audit(tx,user,'tenant.updated',tenantId,t);return tenantView(t);
+      const configChanged=['settings','roles','featureOverrides'].some(k=>Object.hasOwn(changes,k));
+      if(configChanged)await tx.rememberConfig(snapshot(old,user._id,'baseline'));
+      const t=await tx.updateTenant(tenantId,expected,changes);
+      if(configChanged)await tx.rememberConfig(snapshot(t,user._id,'published'));
+      await audit(tx,user,'tenant.updated',tenantId,t);return tenantView(t);
     });
   }
   async function addMember(user,tenantId,body){
@@ -116,7 +121,8 @@ function makeService(store){
       return {status:'ok',loginRequired:true};
     });
   }
-  return {changePassword,users:async(user,after)=>{platform(user);return (await store.listUsers(after)).map(userView);},createUser,createPlan,updatePlan,createTenant,updateTenant,addMember,updateMember,addDomain,tenantConfig,myTenants,
+  const versions=makeVersionService(store,{platform,validateWorkflowRoles,update:(tx,user,tenantId,body)=>makeService(tx).updateTenant(user,tenantId,body),audit});
+  return {...versions,changePassword,users:async(user,after)=>{platform(user);return (await store.listUsers(after)).map(userView);},createUser,createPlan,updatePlan,createTenant,updateTenant,addMember,updateMember,addDomain,tenantConfig,myTenants,
     products:user=>{platform(user);return listProducts();},
     plans:(user,after)=>{platform(user);return store.listPlans(after);},
     tenants:async(user,after)=>{platform(user);return (await store.listTenants(after)).map(tenantView);},
