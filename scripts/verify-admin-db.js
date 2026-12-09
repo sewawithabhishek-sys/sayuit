@@ -14,4 +14,4 @@ async function main(){
  finally{try{for(const c of collections){const db=client.db(name);if(await db.listCollections({name:c},{nameOnly:true}).hasNext())await db.collection(c).drop();}}finally{await client.close();}}
  if(passed)console.log('ATLAS_ADMIN_INTEGRATION_OK; isolated collections removed');
 }
-main().catch(e=>{console.error('Atlas admin test failed:',e.name,e.code||'',e.message);process.exitCode=1;});
+main().catch(e=>{console.error('Atlas admin test failed:',e.name,e.code||'',e.message);if(e.name==='AssertionError')console.error(e.stack);process.exitCode=1;});
