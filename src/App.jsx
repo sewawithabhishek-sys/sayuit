@@ -71,6 +71,53 @@ function PageHero({tag,title,desc,go,button}){return <section className="wrap pa
 function Services({go}){return <React.Fragment><PageHero tag="SERVICES / 01" title={<>Build better.<br/><span className="gradient-text">Grow smarter.</span></>} desc="From an idea on paper to a full-scale platform, we design and develop technology around your business." go={go} button="Discuss your project"/><section className="wrap section page-section"><SectionHead tag="CAPABILITIES" title="Solutions across the stack" desc="Choose a starting point. We can combine capabilities into a project tailored to your goals."/><div className="services-grid">{serviceList.map(s=><ServiceCard key={s.id} item={s} go={go} details/>)}</div></section><section className="wrap section"><SectionHead tag="ENGINEERING PRINCIPLES" title="Quality is part of the process."/><div className="values-grid">{[['shield','Security-minded','Plan access controls, validation and sensible security practices from the start.'],['bolt','Performance-focused','Design for responsive interactions and practical scalability.'],['layers','Maintainable','Make structure, documentation and handover part of the delivery.']].map(([i,t,d])=><article className="value-card" key={t}><Icon name={i}/><h3>{t}</h3><p>{d}</p></article>)}</div></section><div className="wrap"><CTA go={go}/></div></React.Fragment>}
 class Products extends React.Component {state={filter:'All'};render(){const {go}=this.props;const filters=['All','Retail','Education','Business'];return <React.Fragment><PageHero tag="PRODUCTS / 02" title={<>Software for<br/><span className="gradient-text">real businesses.</span></>} desc="Our product studio is exploring focused software concepts for retail, education, restaurants and growing teams."/><section className="wrap section page-section"><SectionHead tag="PRODUCT ROADMAP" title="Explore our product concepts" desc="These are planned concepts, not currently advertised as launched products. Register your interest to discuss requirements."/><div className="filters" role="group" aria-label="Filter products">{filters.map(f=><button type="button" key={f} className={this.state.filter===f?'filter active':'filter'} aria-pressed={this.state.filter===f} onClick={()=>{this.setState({filter:f});browserStore.track('product_filter_changed','/products');}}>{f}</button>)}</div><div className="products-grid">{products.filter(p=>this.state.filter==='All'||p.category===this.state.filter).map(p=><ProductCard key={p.name} item={p} go={go}/>)}</div></section><div className="wrap"><CTA go={go}/></div></React.Fragment>}}
 const studyStyles = `
+.work-sample,.project-scope{display:grid;align-items:center;gap:32px;border:1px solid var(--line);border-radius:24px;background:linear-gradient(120deg,#102337,#0b1424);padding:clamp(24px,4vw,55px)}
+.work-sample{grid-template-columns:1.4fr 1fr auto;margin-top:22px}
+.work-sample h3{margin:12px 0 6px}
+.work-sample small{display:block;margin-top:8px;color:#a6b7cd;font-size:11px}
+.work-numbers{display:flex;align-items:center;justify-content:space-around;gap:12px;color:#a6b7cd;font-size:13px}
+.work-numbers b{display:block;font-size:36px;line-height:1.2;color:var(--mint)}
+.concepts{margin:clamp(60px,8vw,110px) 0}
+.concepts h2,.project-scope h2{margin:18px 0}
+.concepts>p,.project-scope p{max-width:600px;line-height:1.7}
+.concept-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:38px;align-items:start}
+.concept-grid article{background:#0d1829;border-color:#293b54}
+.concept-art{position:relative;overflow:hidden;display:grid;place-items:center;padding:34px 18px;background:linear-gradient(135deg,#ffffff45,transparent 48%,#0c203644),var(--tone)}
+.concept-art:before{content:'';position:absolute;inset:-60%;background:repeating-linear-gradient(45deg,transparent 0 24px,#fff4 24px 25px);transform:rotate(-12deg)}
+.concept-mini{color:#f8fbff;position:relative;width:min(94%,273px);background:linear-gradient(125deg,#1c2e45,#091322);box-shadow:0 18px 35px #0c192d40,0 0 0 5px #ffffff42;padding:18px 20px;border-radius:16px;transform:rotate(-3deg);transition:transform .3s;font-size:12px}
+.concept-grid article:nth-child(even) .concept-mini{transform:rotate(3deg)}
+.concept-grid article:hover .concept-art .concept-mini{transform:rotate(0) translateY(-3px)}
+.concept-mini>div:first-child,.concept-row,.concept-info summary,.concept-slots,.concept-track,.forge-bars{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.concept-mini>div:first-child{color:var(--tone);font-size:15px;font-weight:700;margin-bottom:14px}
+.concept-mini small{margin-left:auto;font-size:9px;letter-spacing:.14em}
+.concept-mini>span,.concept-row span{color:#b5c5da}
+.concept-mini>b{display:block;font-size:27px;letter-spacing:-.045em;line-height:1.2}
+.concept-row{padding:5px 0;border-top:1px solid #ffffff18;font-size:11px}
+.concept-slots,.concept-track,.forge-bars,.route-line{height:44px;margin:8px 0 12px;color:var(--tone)}
+.concept-slots span{font-size:10px;flex:1;text-align:center;padding:6px 0;background:#ffffff14;border-radius:5px}
+.concept-slots .chosen{color:#091322;background:var(--tone);font-weight:700}
+.route-line svg{height:100%;width:100%;fill:currentColor}
+.forge-bars{align-items:end}
+.forge-bars i,.concept-track i{background:var(--tone);flex:1;border-radius:4px}
+.forge-bars i:nth-child(odd){opacity:.58}
+.concept-track i{height:6px}
+.concept-track i:last-child{opacity:.22}
+.concept-info{padding:clamp(22px,2.2vw,32px)}
+.concept-info small{color:var(--tone);font:600 12px monospace;text-transform:uppercase;letter-spacing:.1em}
+.concept-info h3{margin:15px 0 12px;font-size:clamp(23px,2vw,29px);line-height:1.16}
+.concept-info p,.scope-step p{font-size:15px;line-height:1.65}
+.concept-info summary{cursor:pointer;list-style:none;color:var(--tone);font-weight:650;font-size:14px;padding-top:18px;border-top:1px solid var(--line);margin-top:22px}
+.concept-info summary::-webkit-details-marker{display:none}
+.concept-info details[open] svg{transform:rotate(45deg)}
+.concept-info h4{margin:18px 0 6px}
+.project-scope{grid-template-columns:1fr 1fr;gap:6vw}
+.project-scope .btn{margin-top:24px}
+.scope-step{display:flex;gap:20px;padding:20px 0}
+.scope-step+.scope-step{border-top:1px solid var(--line)}
+.scope-step h3{margin-bottom:8px}
+@media(max-width:1050px){.concept-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.work-sample{grid-template-columns:1fr 1fr}.work-sample>div:last-child{grid-column:1/-1}}
+@media(max-width:760px){.concept-grid,.work-sample,.project-scope{grid-template-columns:1fr}.work-numbers{justify-content:start;gap:22px}.work-sample{gap:22px}.scope-step{gap:12px}.concept-grid{gap:28px}}
+
 .studies{padding-block:clamp(44px,6vw,86px)}
 .study-head,.study-end,.study-bar,.study-days{display:flex;align-items:center;justify-content:space-between}
 .study-head{align-items:end;gap:24px;flex-wrap:wrap}
@@ -162,6 +209,120 @@ const studies = [
   }
 ];
 
+const scenarios = [
+  ['Pickup desk','A customer cancels a one-unit reservation.', 'Release reservation', 'Reservation released', 'Reserved',24,23,'Available',124,125],
+  ['Class VIII · B','A teacher confirms that one student arrived late.', 'Mark present', 'Register updated', 'Absent',16,15,'Present',304,305],
+  ['Sales desk','A buyer asks for a formal proposal after a call.', 'Send sample proposal', 'Proposal recorded', 'In discussion',21,20,'Proposal sent',9,10]
+];
+
+function WorkflowSample({index}) {
+  const [done, setDone] = React.useState(false);
+  const [desk,story,action,success,a,b,c,d,e,f] = scenarios[index];
+  return <section className="work-sample">
+    <div><Eyebrow>TRY THE WORKFLOW</Eyebrow><h3>{desk}</h3><p>{story}</p></div>
+    <div className="work-numbers" aria-live="polite">
+      <div>{a}<b>{done?c:b}</b></div><Icon name="right"/><div>{d}<b>{done?f:e}</b></div>
+    </div>
+    <div><button type="button" className="btn btn-secondary" onClick={()=>setDone(!done)}>{done?'Reset example':action}<Icon name={done?'check':'right'} size={16}/></button>
+    <small role="status">{done?success:'Interactive example · Sample data'}</small></div>
+  </section>
+}
+
+const conceptGallery = [
+  {
+    industry:'E-commerce', icon:'cart', color:'#a7f1d8', product:'Parcel', title:'Exchanges without the email chain',
+    intro:'Let a shopper change sizes and see exactly when the replacement can leave the warehouse.',
+    label:'Exchange #EX-204', value:'M → L', rows:[['Linen shirt','Sand'],['Size L','In stock'],['Pickup','Thu, 4 pm']],
+    problem:'The support team has a return request, but the warehouse still has the replacement on sale.',
+    flow:'The shopper selects size L. The warehouse holds one unit until the courier scans the return. If pickup fails, the hold moves to review.',
+    measure:'Time from the first return request to replacement dispatch.'
+  },
+  {
+    industry:'Logistics', icon:'pin', color:'#93cfff', product:'Relay', title:'A delivery route that adapts mid-shift',
+    intro:'Give dispatchers a way to move a delayed stop while keeping the driver’s next assignment clear.',
+    label:'Route 04 · Afternoon', value:'12 stops', rows:[['Delivered','8'],['On route','3'],['Rescheduled','1']],
+    problem:'A recipient changes the delivery window after the driver has left. The driver and dispatcher now have different versions of the route.',
+    flow:'The dispatcher moves the stop to the evening slot. The driver confirms the change, and the customer sees the revised window on the tracking page.',
+    measure:'Repeat delivery attempts per route and time to confirm a change.'
+  },
+  {
+    industry:'Healthcare', icon:'plus', color:'#e8beff', product:'Bloom', title:'An easier way to fill a cancelled slot',
+    intro:'Help a clinic offer a newly available appointment to patients who asked for an earlier visit.',
+    label:'Wednesday · Outpatient', value:'10:30 am', rows:[['Appointment','20 min'],['Waitlist','4 people'],['Offer expires','10 min']],
+    problem:'A cancellation leaves a gap in the calendar. Calling several people at once risks promising the same slot twice.',
+    flow:'Reception offers the slot to one person at a time. Acceptance closes the offer and updates the calendar. If it expires, the next person can be contacted.',
+    measure:'How many cancelled appointments are filled before the slot begins.'
+  },
+  {
+    industry:'Manufacturing', icon:'layers', color:'#ffca91', product:'Forge', title:'A shift handover with a paper trail',
+    intro:'Show the incoming supervisor which batches can ship and which still need a quality check.',
+    label:'Line 02 · Batch 418', value:'840 pcs', rows:[['Passed','796'],['Rework','32'],['Pending','12']],
+    problem:'The production total includes parts waiting for inspection. Dispatch needs the cleared quantity before it can plan a shipment.',
+    flow:'Operators scan a batch and record inspection outcomes. Only passed units move to dispatch. A supervisor can assign rework and read the original inspection note.',
+    measure:'Pending inspections at handover and the age of each open rework task.'
+  },
+  {
+    industry:'Real estate', icon:'grid', color:'#bdb7ff', product:'Vista', title:'From a property shortlist to a site visit',
+    intro:'Keep the buyer, sales advisor and site manager aligned on the same unit and appointment.',
+    label:'Tower B · Unit 604', value:'3 BHK', rows:[['Floor','06'],['Visit','Sat, 11 am'],['Advisor','Assigned']],
+    problem:'A buyer shortlists several apartments. The sales advisor schedules a viewing without knowing whether the site team has access.',
+    flow:'The buyer picks a visit window. The site manager confirms unit access before the advisor shares the itinerary. A reschedule updates the same visit record.',
+    measure:'Confirmed visits that take place and the time between enquiry and confirmation.'
+  },
+  {
+    industry:'Field service', icon:'bolt', color:'#ffe58e', product:'Circuit', title:'Closing a repair job from the field',
+    intro:'Keep parts, service notes and customer sign-off together when a technician finishes a visit.',
+    label:'Job #FS-082', value:'₹1,250', rows:[['Labour','₹750'],['Parts','₹500'],['Sign-off','Pending']],
+    problem:'An engineer completes a repair, but billing waits for a handwritten parts list to reach the office.',
+    flow:'The technician adds parts and labour at the site. The customer reviews the breakdown. Once they sign, billing receives the itemised job record.',
+    measure:'Elapsed time between customer sign-off and invoice creation.'
+  }
+];
+
+function ConceptGallery() {
+  return <section className="concepts">
+    <Eyebrow>04 — 09 / CONCEPT PORTFOLIO</Eyebrow>
+    <h2>Six more industries.<br/><em>Six different problems.</em></h2>
+    <p>Explore fictional project briefs and sample screens. Each brief includes a way to measure the design after launch.</p>
+    <div className="concept-grid">{conceptGallery.map((item,i)=>
+      <article key={item.product} style={{'--tone':item.color}}>
+        <div className="concept-art">
+          <div className="concept-mini">
+            <div><Icon name={item.icon} size={18}/>{item.product}<small>DEMO</small></div>
+            <span>{item.label}</span><b>{item.value}</b>
+            {i===1?<div className="route-line" aria-hidden="true"><svg viewBox="0 0 240 54"><path d="M8 44 H62 Q70 44 70 36 V16 Q70 9 78 9 H138 Q146 9 146 17 V31 Q146 39 154 39 H232" stroke="currentColor" strokeWidth="3" strokeDasharray="6 3" fill="none"/><circle cx="8" cy="44" r="6"/><circle cx="232" cy="39" r="6"/></svg></div>:
+            i===3?<div className="forge-bars" aria-hidden="true">{[35,55,42,74,52,61,77,68,89,76,100,90].map((n,k)=><i key={k} style={{height:n+'%'}}/>)}</div>:
+            i===2||i===4?<div className="concept-slots" aria-hidden="true">{(i===2?['10:10','10:30','10:50','11:10']:['601','602','603','604']).map((n,k)=><span key={n} className={k===(i===2?1:3)?'chosen':''}>{n}</span>)}</div>:
+            <div className="concept-track" aria-hidden="true"><i/><i/><i/></div>}
+            {item.rows.map(([a,b])=><div className="concept-row" key={a}><span>{a}</span><strong>{b}</strong></div>)}
+          </div>
+        </div>
+        <div className="concept-info">
+          <small>0{i+4} &nbsp; / &nbsp; {item.industry}</small>
+          <h3>{item.title}</h3><p>{item.intro}</p>
+          <details><summary>Explore brief <Icon name="plus" size={18}/></summary>
+            <h4>The challenge</h4><p>{item.problem}</p>
+            <h4>Proposed workflow</h4><p>{item.flow}</p>
+            <h4>What to measure</h4><p>{item.measure}</p>
+          </details>
+        </div>
+      </article>
+    )}</div>
+  </section>
+}
+
+function ProjectScope({go}) {
+  return <section className="project-scope">
+    <div><Eyebrow>PROJECT PLANNING</Eyebrow><h2>Bring your own <em>workflow.</em></h2><p>Start with one task your team repeats every day. A sample form, a blank invoice or a sketch of the current process is enough for a first conversation.</p>
+    <Btn go={go}>Discuss your project</Btn></div>
+    <div>{[
+      ['01','Map the handoffs','Who starts the task? Who approves it? What happens when something goes wrong?'],
+      ['02','Review a working prototype','Walk through the screens with the people who will use them, including exceptions like a cancelled order or missed pickup.'],
+      ['03','Plan the first release','Choose the essential modules, agree on access permissions and define the numbers to track after launch.']
+    ].map(([i,title,desc])=><div className="scope-step" key={i}><em>{i}</em><div><h3>{title}</h3><p>{desc}</p></div></div>)}</div>
+  </section>
+}
+
 function CaseStudies({go}) {
   const [index, select] = React.useState(0);
   const [expanded, show] = React.useState(false);
@@ -170,7 +331,7 @@ function CaseStudies({go}) {
     <style>{studyStyles}</style>
     <div className="study-head">
       <div><Eyebrow>SARYU IT / PRODUCT DESIGN</Eyebrow><h1>Case <span className="gradient-text">studies.</span></h1></div>
-      <p>Three everyday business problems, explored through interactive product concepts with sample data.</p>
+      <p>Explore nine product concepts across retail, education, logistics and more. Try the workflows with sample data.</p>
     </div>
     <div className="study-picker" role="group" aria-label="Choose a case study">
       {studies.map((s,i)=><button type="button" key={s.name} aria-pressed={index===i} onClick={()=>{if(index!==i){select(i);show(false)}}}><Icon name={s.icon} size={17}/>{s.sector}</button>)}
@@ -203,7 +364,9 @@ function CaseStudies({go}) {
         <div className="study-grid">{study.sections.map(([title,copy],i)=><section key={title}><small>0{i+1}</small><h3>{title}</h3><p>{copy}</p></section>)}</div>
       </div>
     </article>
-    <div className="study-end"><h2>What would you like to <em>build?</em></h2><Btn go={go}>Discuss your project</Btn></div>
+    <WorkflowSample key={index} index={index}/>
+    <ConceptGallery/>
+    <ProjectScope go={go}/>
   </div>
 }
 
