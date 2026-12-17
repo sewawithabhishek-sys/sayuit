@@ -16,7 +16,7 @@ const paths = {
   terminal:'M3 4h18v16H3zM7 8l4 4-4 4m6 0h4', spark:'M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z', clock:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2', target:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-5a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z'
 };
 function Icon({name, size=22, ...props}) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d={paths[name] || paths.spark}/></svg>; }
-const nav = [['Home','/'], ['Services','/services'], ['Products','/products'], ['Approach','/approach'], ['About','/about']];
+const nav = [['Home','/'], ['Services','/services'], ['Products','/products'], ['Case Studies','/case-studies'], ['Approach','/approach'], ['About','/about']];
 const serviceList = [
   {id:'web', icon:'code', title:'Web applications', desc:'Modern websites, SaaS platforms and custom business applications, engineered around the way you work.', points:['React interfaces & design systems','Custom APIs and integrations','Secure admin dashboards'], color:'mint'},
   {id:'mobile', icon:'phone', title:'Mobile development', desc:'Fast, intuitive Android and iOS experiences with a single, maintainable codebase.', points:['Flutter app development','Push notifications & app flows','App release support'], color:'blue'},
@@ -41,7 +41,7 @@ const steps = [
   {n:'05', icon:'bolt', title:'Launch & evolve', text:'Deploy with a handover plan, then prioritize improvements based on real feedback.', output:'Launch & next-step roadmap'}
 ];
 const faqs = [ ['What types of projects can we discuss?', 'Websites, web apps, mobile apps, business systems, e-commerce and cloud deployment. We define the right scope together before starting.'], ['Can you work with an existing application?', 'Yes. We can review an existing codebase and discuss maintenance, integrations, redesigns or migration as part of discovery.'], ['How are timelines and costs decided?', 'We estimate based on your requirements, integrations, project complexity and delivery milestones. A project brief helps us provide a useful estimate.'], ['Can Saryu IT help after launch?', 'Post-launch support and improvements can be included in the agreed project scope. We discuss handover and ongoing maintenance before release.'] ];
-const titleMap = {'/':'Build what’s next.','/services':'Services','/products':'Product concepts','/approach':'Our approach','/about':'About us','/contact':'Start a project'};
+const titleMap = {'/':'Build what’s next.','/services':'Services','/products':'Product concepts','/case-studies':'Case Studies','/approach':'Our approach','/about':'About us','/contact':'Start a project'};
 
 function Brand(){return <span className="brand"><svg className="brand-mark" viewBox="0 0 44 44" fill="none" aria-hidden="true"><path d="M3 14 22 3l19 11-19 11Z" fill="#B5FCE1"/><path d="M3 24 22 35l19-11v7L22 42 3 31Z" fill="#52CBFF"/><path d="M3 24 22 35v7L3 31Z" fill="#7871FF"/></svg><span>SARYU<span className="brand-accent">.</span>IT<small>TECHNOLOGY STUDIO</small></span></span>}
 function Link({to, go, className='', children, ...rest}) { return <a href={to} className={className} {...rest} onClick={e=>{if(!e.defaultPrevented && e.button===0 && !e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();go(to);}}}>{children}</a> }
@@ -70,6 +70,143 @@ function Home({go}){return <React.Fragment>
 function PageHero({tag,title,desc,go,button}){return <section className="wrap page-hero"><div><Eyebrow>{tag}</Eyebrow><h1>{title}</h1><p>{desc}</p>{button&&<Btn go={go}>{button}</Btn>}</div><div className="page-art" aria-hidden="true"><div className="page-ring ring-a"/><div className="page-ring ring-b"/><div className="page-ring ring-c"/><div className="page-core"><Icon name="layers" size={67}/></div><div className="page-dot"/></div></section>}
 function Services({go}){return <React.Fragment><PageHero tag="SERVICES / 01" title={<>Build better.<br/><span className="gradient-text">Grow smarter.</span></>} desc="From an idea on paper to a full-scale platform, we design and develop technology around your business." go={go} button="Discuss your project"/><section className="wrap section page-section"><SectionHead tag="CAPABILITIES" title="Solutions across the stack" desc="Choose a starting point. We can combine capabilities into a project tailored to your goals."/><div className="services-grid">{serviceList.map(s=><ServiceCard key={s.id} item={s} go={go} details/>)}</div></section><section className="wrap section"><SectionHead tag="ENGINEERING PRINCIPLES" title="Quality is part of the process."/><div className="values-grid">{[['shield','Security-minded','Plan access controls, validation and sensible security practices from the start.'],['bolt','Performance-focused','Design for responsive interactions and practical scalability.'],['layers','Maintainable','Make structure, documentation and handover part of the delivery.']].map(([i,t,d])=><article className="value-card" key={t}><Icon name={i}/><h3>{t}</h3><p>{d}</p></article>)}</div></section><div className="wrap"><CTA go={go}/></div></React.Fragment>}
 class Products extends React.Component {state={filter:'All'};render(){const {go}=this.props;const filters=['All','Retail','Education','Business'];return <React.Fragment><PageHero tag="PRODUCTS / 02" title={<>Software for<br/><span className="gradient-text">real businesses.</span></>} desc="Our product studio is exploring focused software concepts for retail, education, restaurants and growing teams."/><section className="wrap section page-section"><SectionHead tag="PRODUCT ROADMAP" title="Explore our product concepts" desc="These are planned concepts, not currently advertised as launched products. Register your interest to discuss requirements."/><div className="filters" role="group" aria-label="Filter products">{filters.map(f=><button type="button" key={f} className={this.state.filter===f?'filter active':'filter'} aria-pressed={this.state.filter===f} onClick={()=>{this.setState({filter:f});browserStore.track('product_filter_changed','/products');}}>{f}</button>)}</div><div className="products-grid">{products.filter(p=>this.state.filter==='All'||p.category===this.state.filter).map(p=><ProductCard key={p.name} item={p} go={go}/>)}</div></section><div className="wrap"><CTA go={go}/></div></React.Fragment>}}
+const studyStyles = `
+.studies{padding-block:clamp(44px,6vw,86px)}
+.study-head,.study-end,.study-bar,.study-days{display:flex;align-items:center;justify-content:space-between}
+.study-head{align-items:end;gap:24px;flex-wrap:wrap}
+.study-head h1{margin-top:18px;font-size:clamp(42px,7vw,94px);line-height:1.03}
+.study-head p{max-width:385px;font-size:17px;margin-bottom:5px}
+.study-picker{display:flex;gap:8px;margin:40px 0 22px}
+.study-picker button{display:flex;align-items:center;gap:8px;background:var(--panel);color:#c2cfe1;border:1px solid #304057;border-radius:28px;padding:11px 19px;font-size:14px;font-weight:600}
+.study-picker button:hover{border-color:var(--mint)}
+.study-picker button[aria-pressed=true]{background:var(--mint);color:#092520}
+.studies article{border:1px solid #293b54;border-radius:26px;background:linear-gradient(118deg,#14243b,#0c1525);overflow:hidden}
+.study-feature{display:grid;grid-template-columns:47% 53%}
+.study-copy{padding:clamp(30px,4.1vw,62px);align-self:center}
+.study-copy strong,.study-grid small{font:600 12px monospace;color:var(--tint);text-transform:uppercase;letter-spacing:.12em}
+.study-copy h2{font-size:clamp(34px,3.7vw,54px);margin:22px 0 18px}
+.study-copy p{color:#bcc9da;line-height:1.72}
+.study-copy button{background:var(--tint);color:#0e1828;margin-top:30px}
+.study-art{display:grid;place-items:center;position:relative;overflow:hidden;padding:48px 20px;background:radial-gradient(ellipse at 86% 0%,#fff9,transparent 60%),linear-gradient(140deg,var(--tint),var(--ink))}
+.study-art:before{content:'';position:absolute;inset:-60%;background:repeating-radial-gradient(ellipse at center,transparent 0 23px,#ffffff40 24px,transparent 25px 44px);transform:rotate(-36deg) scaleY(.66)}
+.study-screen{position:relative;width:min(90%,385px);border-radius:19px;background:#fff;color:#14223a;box-shadow:0 24px 50px #071c3840,0 4px 0 #dce5ec,0 0 0 7px #ffffff36;transform:rotate(-3deg);transition:transform .35s}
+.study-art:hover .study-screen{transform:rotate(0)}
+.study-bar{padding:16px 6%;border-bottom:1px solid #ecedf3;font-weight:750;font-size:14px;gap:9px}
+.study-bar svg{color:var(--ink)}
+.study-bar small{margin-left:auto;letter-spacing:.12em;font-size:9px;color:#52627a}
+.study-body{padding:5% 6%;font-size:12px;color:#50607a;font-weight:550}
+.study-body b{font-size:38px;letter-spacing:-.04em;color:#122137;line-height:1.35}
+.study-body svg{display:block}
+.study-days{font-size:10px}
+.study-values,.study-grid{display:grid;grid-template-columns:repeat(3,1fr)}
+.study-values{margin-top:18px;gap:5px;font-size:10px}
+.study-values div{border-radius:8px;background:#f2f6f9;padding:10px 5px;text-align:center}
+.study-values strong{display:block;font-size:18px;color:var(--ink)}
+#study-details{scroll-margin-top:90px}.study-grid{border-top:1px solid #304057;padding:4%;gap:5%}
+.study-grid h3{margin:12px 0}
+.study-grid p{line-height:1.7}
+.study-end{margin-top:60px;flex-wrap:wrap;gap:24px}
+.study-end h2{font-size:clamp(28px,3vw,44px)}
+@media(max-width:900px){
+.study-feature,.study-grid{grid-template-columns:1fr}
+.study-grid{padding:28px;gap:28px}
+.study-head p{max-width:540px}
+.study-art{padding:36px 10px}
+.study-copy{padding:28px}
+.study-picker{margin:28px 0 16px;gap:5px}
+.study-picker button{padding:10px 0;justify-content:center;flex:1;font-size:12px}
+.study-values{font-size:9px}
+}
+@media(max-width:510px){.study-picker svg{display:none}.study-screen{transform:none;width:94%}.study-bar{font-size:12px}.study-copy{padding:24px}.study-head p{font-size:15px}}
+`;
+
+const studies = [
+  {
+    sector: 'Retail', name: 'Saryu Retail', icon: 'store', accent: '#83f5d1', deep: '#007969',
+    title: 'One stock count across every store.',
+    intro: 'A customer wants the last pair of headphones. Can the sales team promise a pickup while another store is taking orders?',
+    metric: 'Available to sell', value: '124', unit: 'units', chart: 'Stock movement',
+    line: 'M0 70 C32 70 34 39 68 48 S115 73 151 41 S193 54 229 29 S269 43 310 13',
+    rows: [['On hand','148'],['Reserved','24'],['Available','124']],
+    sections: [
+      ['The challenge','A shelf count includes items that customers have already reserved. A cashier checking that number alone could promise the same unit twice.'],
+      ['The design','Show stock on hand and reservations side by side. Use the remaining quantity for pickup decisions and keep the store location attached to each reservation.'],
+      ['At the counter','With 148 units on hand and 24 reserved, staff can offer 124. When a customer cancels a reservation for one unit, availability returns to 125.']
+    ]
+  },
+  {
+    sector: 'Education', name: 'Saryu School ERP', icon: 'school', accent: '#c4baff', deep: '#6042ce',
+    title: 'From morning roll call to parent follow-up.',
+    intro: 'When a student misses class, how can the school office tell an absence from a register that a teacher is still filling in?',
+    metric: 'Attendance today', value: '95', unit: '%', chart: 'Daily attendance',
+    line: 'M0 57 Q30 22 60 38 T120 32 T180 41 T240 30 T310 17',
+    rows: [['Enrolled','320'],['Present','304'],['Absent','16']],
+    sections: [
+      ['The challenge','A blank attendance entry can mean a late register or an absent child. Starting calls before teachers finish creates confusion for families.'],
+      ['The design','Give each class register a draft and a submitted state. Only confirmed absences appear in the office follow-up list, grouped by class.'],
+      ['In the office','Once all registers are in, the office can see that 304 of 320 students are present. Staff can open the 16 absence records and log each parent call.']
+    ]
+  },
+  {
+    sector: 'Sales CRM', name: 'Saryu CRM', icon: 'users', accent: '#ffca91', deep: '#ab501a',
+    title: 'A clear next step for every enquiry.',
+    intro: 'A prospect asks for a quote on Friday. When the sales team returns on Monday, who owns the conversation?',
+    metric: 'Open opportunities', value: '48', unit: 'leads', chart: 'Open pipeline',
+    line: 'M0 72 Q28 72 53 51 T110 51 Q140 70 177 37 T237 26 Q265 52 310 9',
+    rows: [['New enquiries','18'],['In discussion','21'],['Proposal sent','9']],
+    sections: [
+      ['The challenge','A quote can sit in a chat thread while two salespeople each assume the other has called the customer.'],
+      ['The design','Keep the proposal, assigned salesperson and next call date on the same lead record. Group open conversations by sales stage.'],
+      ['At the Monday review','The manager can go straight to the nine proposals awaiting a response. Each salesperson sees which calls are due and the last note from the customer.']
+    ]
+  }
+];
+
+function CaseStudies({go}) {
+  const [index, select] = React.useState(0);
+  const [expanded, show] = React.useState(false);
+  const study = studies[index];
+  return <div className="wrap studies">
+    <style>{studyStyles}</style>
+    <div className="study-head">
+      <div><Eyebrow>SARYU IT / PRODUCT DESIGN</Eyebrow><h1>Case <span className="gradient-text">studies.</span></h1></div>
+      <p>Three everyday business problems, explored through interactive product concepts with sample data.</p>
+    </div>
+    <div className="study-picker" role="group" aria-label="Choose a case study">
+      {studies.map((s,i)=><button type="button" key={s.name} aria-pressed={index===i} onClick={()=>{if(index!==i){select(i);show(false)}}}><Icon name={s.icon} size={17}/>{s.sector}</button>)}
+    </div>
+    <article style={{'--tint':study.accent,'--ink':study.deep}} aria-live="polite">
+      <div className="study-feature">
+        <div className="study-copy">
+          <strong>0{index+1} &nbsp; / &nbsp; {study.name}</strong>
+          <h2>{study.title}</h2><p>{study.intro}</p>
+          <button type="button" className="btn" aria-expanded={expanded} aria-controls="study-details" onClick={()=>{show(!expanded);if(!expanded)requestAnimationFrame(()=>document.getElementById('study-details')?.scrollIntoView({block:'nearest'}))}}>{expanded?'Close case study':'Read case study'}<Icon name="right" size={18} style={{transform:expanded?'rotate(-90deg)':'rotate(90deg)'}}/></button>
+        </div>
+        <div className="study-art" key={study.name}>
+          <div className="study-screen">
+            <div className="study-bar"><Icon name={study.icon} size={19}/>{study.name}<small>PREVIEW</small></div>
+            <div className="study-body">
+              <span>{study.metric}</span><div><b>{study.value}</b> {study.unit}</div>
+              <svg viewBox="0 0 310 92" width="100%" role="img" aria-label={study.chart+' over seven days, illustrative trend'}>
+                <defs><linearGradient id="studyFill" x2="0" y2="1"><stop stopColor="var(--ink)" stopOpacity=".26"/><stop offset="1" stopColor="var(--ink)" stopOpacity="0"/></linearGradient></defs>
+                <path d="M0 20H310M0 50H310M0 80H310" stroke="#e4e9f0" strokeDasharray="3 4"/>
+                <path d={study.line+' V92 H0Z'} fill="url(#studyFill)"/>
+                <path d={study.line} stroke="var(--ink)" strokeWidth="3" fill="none"/>
+              </svg>
+              <div className="study-days">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=><span key={d}>{d}</span>)}</div>
+              <div className="study-values">{study.rows.map(([label,value])=><div key={label}>{label}<strong>{value}</strong></div>)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="study-details" hidden={!expanded}>
+        <div className="study-grid">{study.sections.map(([title,copy],i)=><section key={title}><small>0{i+1}</small><h3>{title}</h3><p>{copy}</p></section>)}</div>
+      </div>
+    </article>
+    <div className="study-end"><h2>What would you like to <em>build?</em></h2><Btn go={go}>Discuss your project</Btn></div>
+  </div>
+}
+
 function Approach({go}){return <React.Fragment><PageHero tag="APPROACH / 03" title={<>Ideas into<br/><span className="gradient-text">impact.</span></>} desc="A clear, collaborative path from your first conversation to working software, and the improvements that come after."/><section className="wrap section page-section"><SectionHead tag="OUR DELIVERY MODEL" title="Five intentional steps." desc="Every project is different. This is the framework we use to keep the work organized and transparent."/><div className="timeline">{steps.map(s=><article className="timeline-row" key={s.n}><span className="timeline-number">{s.n}</span><div className="timeline-icon"><Icon name={s.icon}/></div><div><h3>{s.title}</h3><p>{s.text}</p></div><div className="deliverable"><small>KEY OUTPUT</small><b>{s.output}</b></div></article>)}</div></section><div className="wrap"><CTA go={go}/></div></React.Fragment>}
 function About({go}){return <React.Fragment><PageHero tag="ABOUT / 04" title={<>Technology with<br/><span className="gradient-text">a purpose.</span></>} desc="Saryu IT is a technology studio being built around practical engineering, thoughtful design and the ambition to help businesses grow with software." go={go} button="Work with us"/><section className="wrap section page-section"><div className="about-story"><div><Eyebrow>WHAT WE BELIEVE</Eyebrow><h2>Better digital experiences<br/>start with <em>better thinking.</em></h2></div><div><p>We bring together web engineering, mobile development and business software to solve practical challenges. Our focus is not just on building features, but on understanding the people and processes behind them.</p><p>From custom client solutions to our own planned product suite, our goal is to build technology that feels useful, reliable and easy to adopt.</p></div></div><div className="values-grid">{[['target','Purpose first','Start with the problem, not the technology.'],['users','People matter','Build with empathy and keep collaboration simple.'],['code','Engineering craft','Prefer clear code, practical architecture and thoughtful details.']].map(([i,t,d])=><article className="value-card" key={t}><Icon name={i}/><h3>{t}</h3><p>{d}</p></article>)}</div></section><section className="wrap section"><div className="approach-home"><div><Eyebrow>OUR DIRECTION</Eyebrow><h2>Local roots.<br/><em>Ambitious ideas.</em></h2><p>Based in India, with the ambition to create software for businesses wherever they are. We are building our product roadmap and client services with a long-term perspective.</p><Btn go={go} to="/products" secondary>Explore our vision</Btn></div><div className="about-visual" aria-hidden="true"><Icon name="globe" size={156}/><span className="about-label"><span className="online-dot"/> BUILDING FROM INDIA</span></div></div></section><div className="wrap"><CTA go={go}/></div></React.Fragment>}
 class FAQ extends React.Component{state={active:-1};render(){return <div className="faq-list">{faqs.map(([q,a],i)=><div className="faq-item" key={q}><button type="button" aria-expanded={this.state.active===i} aria-controls={'faq-'+i} onClick={()=>{if(this.state.active!==i) browserStore.track('faq_opened','/contact');this.setState({active:this.state.active===i?-1:i});}}>{q}<Icon name={this.state.active===i?'minus':'plus'} size={19}/></button>{this.state.active===i&&<p id={'faq-'+i}>{a}</p>}</div>)}</div>}}
@@ -96,5 +233,5 @@ export default class App extends React.Component {
   onPop=()=>{this.setState({location:window.location.pathname+window.location.search,menu:false},()=>{this.setTitle();browserStore.track('page_view',this.pagePath());});};
   setTitle=()=>{const p=window.location.pathname.replace(/\/$/,'')||'/';document.title='Saryu IT — '+(titleMap[p]||'Page not found');};
   go=(to)=>{if(this.state.location!==to){window.history.pushState({},'',to);this.setState({location:to,menu:false},()=>{this.setTitle();browserStore.track('page_view',this.pagePath());window.scrollTo(0,0);const main=document.getElementById('main');if(main) main.focus({preventScroll:true});});}else{this.setState({menu:false});window.scrollTo(0,0);}};
-  render(){const path=this.state.location.split('?')[0].replace(/\/$/,'')||'/';const {go}=this;const pages={'/':Home,'/services':Services,'/products':Products,'/approach':Approach,'/about':About,'/contact':Contact};const Page=pages[path]||NotFound;return <React.Fragment><a className="skip-link" href="#main">Skip to content</a><header className="header"><div className="wrap nav-inner"><Link to="/" go={go} aria-label="Saryu IT home"><Brand/></Link><nav className={'nav '+(this.state.menu?'nav-open':'')} aria-label="Main navigation">{nav.map(([name,to])=><Link to={to} go={go} key={to} className={path===to?'nav-link active':'nav-link'} aria-current={path===to?'page':undefined}>{name}</Link>)}<Link to="/contact" go={go} className="btn btn-primary mobile-cta">Let's talk<Icon name="arrow" size={16}/></Link></nav><Link to="/contact" go={go} className="btn btn-primary desktop-cta">Let's talk<Icon name="arrow" size={16}/></Link><button type="button" className="menu-toggle" aria-label={this.state.menu?'Close navigation':'Open navigation'} aria-expanded={this.state.menu} onClick={()=>this.setState({menu:!this.state.menu})}><Icon name={this.state.menu?'close':'menu'}/></button></div></header><main id="main" tabIndex="-1"><Page key={this.state.location+'|'+this.state.resetVersion} go={go} contactEmail={this.props.contactEmail}/></main><Footer go={go}/><BrowserPrivacy activity={this.state.activity} onChoice={this.chooseActivity} onClear={this.clearBrowserData} message={this.state.privacyMessage}/></React.Fragment>}
+  render(){const path=this.state.location.split('?')[0].replace(/\/$/,'')||'/';const {go}=this;const pages={'/':Home,'/services':Services,'/products':Products,'/case-studies':CaseStudies,'/approach':Approach,'/about':About,'/contact':Contact};const Page=pages[path]||NotFound;return <React.Fragment><a className="skip-link" href="#main">Skip to content</a><style>{`@media(min-width:761px) and (max-width:950px){.nav-inner{gap:10px}.nav{gap:12px}.nav-link{font-size:12px;white-space:nowrap}.desktop-cta{padding-inline:12px}.brand{font-size:16px}}`}</style><header className="header"><div className="wrap nav-inner"><Link to="/" go={go} aria-label="Saryu IT home"><Brand/></Link><nav className={'nav '+(this.state.menu?'nav-open':'')} aria-label="Main navigation">{nav.map(([name,to])=><Link to={to} go={go} key={to} className={path===to?'nav-link active':'nav-link'} aria-current={path===to?'page':undefined}>{name}</Link>)}<Link to="/contact" go={go} className="btn btn-primary mobile-cta">Let's talk<Icon name="arrow" size={16}/></Link></nav><Link to="/contact" go={go} className="btn btn-primary desktop-cta">Let's talk<Icon name="arrow" size={16}/></Link><button type="button" className="menu-toggle" aria-label={this.state.menu?'Close navigation':'Open navigation'} aria-expanded={this.state.menu} onClick={()=>this.setState({menu:!this.state.menu})}><Icon name={this.state.menu?'close':'menu'}/></button></div></header><main id="main" tabIndex="-1"><Page key={this.state.location+'|'+this.state.resetVersion} go={go} contactEmail={this.props.contactEmail}/></main><Footer go={go}/><BrowserPrivacy activity={this.state.activity} onChoice={this.chooseActivity} onClear={this.clearBrowserData} message={this.state.privacyMessage}/></React.Fragment>}
 }
