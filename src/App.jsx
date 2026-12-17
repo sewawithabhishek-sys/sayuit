@@ -71,6 +71,18 @@ function PageHero({tag,title,desc,go,button}){return <section className="wrap pa
 function Services({go}){return <React.Fragment><PageHero tag="SERVICES / 01" title={<>Build better.<br/><span className="gradient-text">Grow smarter.</span></>} desc="From an idea on paper to a full-scale platform, we design and develop technology around your business." go={go} button="Discuss your project"/><section className="wrap section page-section"><SectionHead tag="CAPABILITIES" title="Solutions across the stack" desc="Choose a starting point. We can combine capabilities into a project tailored to your goals."/><div className="services-grid">{serviceList.map(s=><ServiceCard key={s.id} item={s} go={go} details/>)}</div></section><section className="wrap section"><SectionHead tag="ENGINEERING PRINCIPLES" title="Quality is part of the process."/><div className="values-grid">{[['shield','Security-minded','Plan access controls, validation and sensible security practices from the start.'],['bolt','Performance-focused','Design for responsive interactions and practical scalability.'],['layers','Maintainable','Make structure, documentation and handover part of the delivery.']].map(([i,t,d])=><article className="value-card" key={t}><Icon name={i}/><h3>{t}</h3><p>{d}</p></article>)}</div></section><div className="wrap"><CTA go={go}/></div></React.Fragment>}
 class Products extends React.Component {state={filter:'All'};render(){const {go}=this.props;const filters=['All','Retail','Education','Business'];return <React.Fragment><PageHero tag="PRODUCTS / 02" title={<>Software for<br/><span className="gradient-text">real businesses.</span></>} desc="Our product studio is exploring focused software concepts for retail, education, restaurants and growing teams."/><section className="wrap section page-section"><SectionHead tag="PRODUCT ROADMAP" title="Explore our product concepts" desc="These are planned concepts, not currently advertised as launched products. Register your interest to discuss requirements."/><div className="filters" role="group" aria-label="Filter products">{filters.map(f=><button type="button" key={f} className={this.state.filter===f?'filter active':'filter'} aria-pressed={this.state.filter===f} onClick={()=>{this.setState({filter:f});browserStore.track('product_filter_changed','/products');}}>{f}</button>)}</div><div className="products-grid">{products.filter(p=>this.state.filter==='All'||p.category===this.state.filter).map(p=><ProductCard key={p.name} item={p} go={go}/>)}</div></section><div className="wrap"><CTA go={go}/></div></React.Fragment>}}
 const studyStyles = `
+.profile-cover{background:var(--tone);position:relative}
+.business-art{display:block;width:100%;max-height:275px}
+.profile-cover span{position:absolute;bottom:12px;left:14px;background:#091526;color:white;padding:5px 11px;font-weight:600;font-size:12px;border-radius:20px}
+.business-profiles .concept-grid{align-items:stretch}
+.business-profiles article,.business-profiles .concept-info{display:flex;flex-direction:column}
+.business-profiles .concept-info{flex:1}
+.business-profiles .concept-info h3{margin-bottom:6px}
+.business-profiles h4{color:var(--tone);margin-bottom:16px}
+.business-profiles .concept-info p{margin-bottom:24px}
+.business-profiles button{margin-top:auto;align-self:flex-start}
+#study-picker{scroll-margin-top:102px}
+
 .work-sample,.project-scope{display:grid;align-items:center;gap:32px;border:1px solid var(--line);border-radius:24px;background:linear-gradient(120deg,#102337,#0b1424);padding:clamp(24px,4vw,55px)}
 .work-sample{grid-template-columns:1.4fr 1fr auto;margin-top:22px}
 .work-sample h3{margin:12px 0 6px}
@@ -323,6 +335,61 @@ function ProjectScope({go}) {
   </section>
 }
 
+const profiles = [
+  ['Kavya Sinha','Boutique owner','Ranchi','Retail','Kavya sells handloom sarees in her shop and over WhatsApp. When a buyer reserves the last tussar saree, the counter team needs to see the hold before promising it to another customer.','#a6efda'],
+  ['Arvind Rao','School administrator','Pune','School ERP','Arvind coordinates attendance across two school buildings. Before the office calls a family, he needs to know whether a child is absent or the class teacher is still taking attendance.','#c4bcff'],
+  ['Meera Kapoor','Sales lead','Jaipur','Sales CRM','Meera’s team prepares custom furniture quotes for hotels. On Monday morning, she needs to see who promised a revised estimate and which buyer is waiting for a call.','#ffcc98']
+];
+
+function BusinessPortrait({n}) {
+  const [skin,shade,cloth] = [
+    ['#bf7049','#954629','#126859'],['#aa603b','#824128','#333468'],['#d78a5e','#ab533a','#973645']
+  ][n];
+  const hair='#231d2a';
+  return <svg viewBox="0 0 320 218" aria-hidden="true" className="business-art">
+    <circle cx="160" cy="140" r="112" fill="white" opacity=".4"/>
+    <circle cx="160" cy="140" r="128" stroke="white" fill="none" opacity=".6"/>
+    {n!==1&&<path fill={hair} d={n===0?'M98 197Q109 154 105 97Q100 36 157 31Q214 29 216 94Q215 158 235 191Z':'M78 200Q110 171 98 132Q80 37 151 33Q217 21 221 103Q215 148 247 195Z'}/>}
+    <path fill={cloth} d="M45 220Q49 180 93 169L142 155H178L227 169Q271 180 275 220"/>
+    <path fill={skin} d="M139 122H181V158L195 162Q160 217 125 162L139 158Z"/>
+    <path fill={shade} d="M139 129L181 122V147L139 162Z"/>
+    {n===1?<><path fill="#f2f5ff" d="M130 155L160 178L190 155L178 220H142Z"/><path fill="#545589" d="M129 155L153 220H130L110 185L121 182L111 165ZM191 155L167 220H190L210 185L199 182L209 165Z"/></>:
+    <><path fill="#ffdb83" d="M93 169L106 165L194 218H163Z"/><path fill="none" stroke="#ffdb83" strokeWidth="2" d="M122 164Q160 225 198 164"/></>}
+    {[116,204].map(x=><g key={x}><ellipse cx={x} cy="101" rx="9" ry="14" fill={skin}/>{n!==1&&<g fill="#f8ca61"><circle cx={x} cy="115" r="4"/><ellipse cx={x} cy="125" rx="5" ry="7"/></g>}</g>)}
+    <path fill={skin} d="M115 83Q116 40 160 40Q204 40 205 83L201 114Q197 133 173 145Q160 151 147 145Q123 133 119 114Z"/>
+    <path fill={hair} d={[
+      'M111 99Q91 30 160 31Q227 31 208 99Q201 73 167 57Q153 77 117 82Z',
+      'M114 99L107 69Q102 49 118 45L107 38Q130 39 159 26Q191 17 198 41Q222 43 206 99L196 69Q195 52 175 60Q147 74 122 66Z',
+      'M112 101Q79 46 143 33Q206 18 211 79L204 101Q196 77 144 57Q141 73 118 86Z'
+    ][n]}/>
+    <g stroke={hair} strokeWidth="3" fill="none" strokeLinecap="round"><path d="M129 86Q138 81 147 86M173 86Q182 81 191 86"/></g>
+    {[138,182].map(x=><g key={x}><ellipse cx={x} cy="96" rx="4" ry="4.5" fill={hair}/><circle cx={x+1} cy="95" r="1" fill="white"/></g>)}
+    {n===0&&<circle cx="160" cy="80" r="3.5" fill="#a01e31"/>}
+    {n!==0&&<g fill="none" stroke={hair} strokeWidth="2.5"><rect x="120" y="87" width="34" height="21" rx="8"/><rect x="166" y="87" width="34" height="21" rx="8"/><path d="M154 93H166"/></g>}
+    <path d="M159 96L155 109Q159 112 164 110" fill="none" stroke={shade} strokeWidth="2" strokeLinecap="round"/>
+    {n===1&&<path fill={hair} d="M118 103Q130 126 142 117Q160 109 178 117Q190 126 202 103Q200 142 167 150H153Q120 142 118 103"/>}
+    <path d="M145 120Q160 126 175 120Q160 138 145 120" fill={n===1?skin:'#962e36'}/>
+    <path d="M149 122Q160 125 171 122Q160 130 149 122" fill="#fff6ed"/>
+  </svg>
+}
+
+function BusinessProfiles({onPick}) {
+  return <section className="concepts business-profiles">
+    <Eyebrow>INDIA / ILLUSTRATED SCENARIOS</Eyebrow>
+    <h2>Meet the people behind <em>the problem.</em></h2>
+    <p>These fictional profiles illustrate everyday work in Indian businesses and schools. They do not represent Saryu IT clients.</p>
+    <div className="concept-grid">{profiles.map(([name,role,city,sector,story,color],n)=>
+      <article key={name} style={{'--tone':color}}>
+        <div className="profile-cover"><BusinessPortrait n={n}/><span>Fictional profile</span></div>
+        <div className="concept-info"><small>{city} &nbsp; / &nbsp; {sector}</small>
+          <h3>{name}</h3><h4>{role}</h4><p>{story}</p>
+          <button className="btn btn-secondary" type="button" onClick={()=>onPick(n)}>Explore {sector}<Icon name="right" size={16}/></button>
+        </div>
+      </article>
+    )}</div>
+  </section>
+}
+
 function CaseStudies({go}) {
   const [index, select] = React.useState(0);
   const [expanded, show] = React.useState(false);
@@ -333,7 +400,7 @@ function CaseStudies({go}) {
       <div><Eyebrow>SARYU IT / PRODUCT DESIGN</Eyebrow><h1>Case <span className="gradient-text">studies.</span></h1></div>
       <p>Explore nine product concepts across retail, education, logistics and more. Try the workflows with sample data.</p>
     </div>
-    <div className="study-picker" role="group" aria-label="Choose a case study">
+    <div id="study-picker" tabIndex="-1" className="study-picker" role="group" aria-label="Choose a case study">
       {studies.map((s,i)=><button type="button" key={s.name} aria-pressed={index===i} onClick={()=>{if(index!==i){select(i);show(false)}}}><Icon name={s.icon} size={17}/>{s.sector}</button>)}
     </div>
     <article style={{'--tint':study.accent,'--ink':study.deep}} aria-live="polite">
@@ -365,6 +432,13 @@ function CaseStudies({go}) {
       </div>
     </article>
     <WorkflowSample key={index} index={index}/>
+    <BusinessProfiles onPick={n=>{
+      select(n);
+      show(true);
+      const picker=document.getElementById('study-picker');
+      picker?.querySelectorAll('button')[n]?.focus({preventScroll:true});
+      picker?.scrollIntoView({block:'start'});
+    }}/>
     <ConceptGallery/>
     <ProjectScope go={go}/>
   </div>
