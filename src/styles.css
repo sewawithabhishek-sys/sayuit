@@ -29,3 +29,12 @@
 .company-info{border:1px solid #27374b;border-radius:18px;padding:clamp(20px,4vw,36px);background:#0d1729}
 .company-info h2{margin:14px 0;font-size:clamp(24px,4vw,36px)}
 .contact-detail .company-address{color:#91a0b5;font-size:13px;margin-top:4px}
+
+/* Non-blocking consent for optional website analytics. */
+.analytics-notice{position:fixed;z-index:100;bottom:16px;left:50%;transform:translateX(-50%);width:min(680px,calc(100% - 32px));display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;border:1px solid #34465f;border-radius:12px;background:#0e1828;box-shadow:0 10px 40px #0009}
+.analytics-notice h4{margin:0 0 5px;font-size:15px;color:var(--text)}
+.analytics-notice p{font-size:12px;line-height:1.5;margin:0;color:var(--muted)}
+.analytics-actions{display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap}
+.analytics-actions .btn{font-size:12px;min-height:40px;padding:8px 12px}
+.browser-privacy a{text-decoration:underline;text-underline-offset:3px;color:var(--mint)}
+@media(max-width:600px){.analytics-notice{flex-direction:column;align-items:stretch;gap:12px;bottom:10px;padding:14px}.analytics-actions{display:grid;grid-template-columns:1fr 1fr}.analytics-actions .btn{justify-content:center}}
