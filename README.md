@@ -1,6 +1,10 @@
-# Saryu IT — company website
+# Saryu IT Private Limited — company website
 
-A responsive React + Vite marketing website with six independent routes, an original CSS 3D visual system, and an enquiry brief builder. No backend, third-party tracking scripts, external image dependencies or third-party font requests. Basic browser-only activity history is enabled by default, without a popup; visitors can disable it in the footer.
+**Official website:** [Saryu IT Private Limited](https://www.saryuit.com/) — software development and IT services based in Chas, Bokaro, Jharkhand, India.
+
+For local business solutions, see [Software development in Bokaro & Chas](https://www.saryuit.com/software-development-bokaro).
+
+A responsive React + Vite marketing website with eight public routes, an original CSS 3D visual system, and an enquiry brief builder. No contact-form backend, external image dependencies or third-party font requests. Optional Google Analytics runs only after visitor consent. Basic browser-only activity history is enabled by default, without a popup; visitors can disable it in the footer.
 
 ## Run locally
 
@@ -22,6 +26,8 @@ npm run preview
 
 - `/` — landing page and animated CSS 3D engineering platform
 - `/services` — six service capabilities
+- `/software-development-bokaro` — software development for Bokaro and Chas businesses
+- `/case-studies` — illustrative software case studies
 - `/products` — six planned product concepts, with category filters
 - `/approach` — five-step delivery process
 - `/about` — company mission, values and direction
@@ -45,11 +51,11 @@ The form does not transmit or store data on a server. Preparing an enquiry saves
 
 ## Vercel (when you are ready)
 
-Import this GitHub repository from the Vercel dashboard, choose Vite, use `npm run build` with `dist` as the output directory, optionally configure `VITE_CONTACT_EMAIL`, and deploy. The included `vercel.json` supports direct visits and refreshes on the SPA routes. No deployment is performed by the source project.
+Import this GitHub repository from the Vercel dashboard, choose Vite, use `npm run build` with `dist` as the output directory, optionally configure `VITE_CONTACT_EMAIL`, and deploy. The included `vercel.json` supports direct visits and refreshes on the SPA routes. The production website is deployed via Vercel at the official domain above.
 
 ## Content and branding notes
 
-- The working brand is **Saryu IT**. Add the formal legal company name, verified address, CIN, and other required legal disclosures after incorporation.
+- **Saryu IT Private Limited** is the incorporated company. Its registered address and CIN are published on the official website.
 - The product cards represent concepts, not claims of available products. Update statuses when products launch.
 - The geometric logo is an original working brand mark, intended for review. Replace it and the favicon if an official logo is available.
 - No fabricated customer names, ratings, revenue numbers or certifications are included.
