@@ -2,6 +2,7 @@ export const SITE_URL = 'https://www.saryuit.com';
 export const COMPANY = Object.freeze({
   name: 'Saryu IT',
   legalName: 'Saryu IT Private Limited',
+  email: 'info@saryuit.com',
   cin: 'U62091JH2026PTC029974',
   founded: '2026-12-29',
   incorporated: '29 December 2026',
@@ -14,7 +15,8 @@ export const COMPANY = Object.freeze({
   address: 'MS Gokul Dham Enclave, Shambhu Nath Gupta, Chas (Bokaro), Chas, Bokaro - 827013, Jharkhand, India',
 });
 export const PAGES = Object.freeze({
-  '/': { title: 'Saryu IT Private Limited | Software Company in Bokaro', description: 'Saryu IT Private Limited is a software development company in Chas, Bokaro, Jharkhand, offering websites, mobile apps, ERP, CRM and custom IT solutions.' },
+  '/': { title: 'Saryu IT | Software & IT Company in Bokaro, Jharkhand', description: 'Saryu IT Private Limited is a software and IT company in Bokaro, Jharkhand. We build websites, mobile apps, ERP, CRM and custom software for businesses in Bokaro and Chas.' },
+  '/software-development-bokaro': { title: 'Software Development Services in Bokaro & Chas | Saryu IT', description: 'Plan your website, app, billing system, ERP, CRM or custom software with Saryu IT. Explore practical software solutions for businesses in Bokaro Steel City and Chas.' },
   '/services': { title: 'Website, App & Software Development | Saryu IT Bokaro', description: 'Explore web development, Android and iOS apps, ERP and CRM, e-commerce, cloud deployment and custom software services from Saryu IT in Bokaro.' },
   '/products': { title: 'Billing, Restaurant, Retail & School ERP | Saryu IT', description: 'Explore Saryu IT’s planned software products for restaurant billing, retail POS, school ERP, inventory, CRM and e-commerce. Register your interest.' },
   '/case-studies': { title: 'Software Design Case Study Concepts | Saryu IT', description: 'Explore illustrative software design and engineering case studies from Saryu IT, covering real business workflows in retail, restaurants and education.' },
@@ -37,10 +39,18 @@ export function organizationSchema() {
   return {
     '@context':'https://schema.org',
     '@graph': [
-      { '@type':'Organization', '@id':SITE_URL+'/#organization', name:COMPANY.name, legalName:COMPANY.legalName, url:SITE_URL+'/', logo:{'@type':'ImageObject',url:SITE_URL+'/favicon.svg'}, foundingDate:COMPANY.founded, identifier:{'@type':'PropertyValue',propertyID:'CIN',value:COMPANY.cin}, description:PAGES['/'].description, address:{'@type':'PostalAddress',streetAddress:COMPANY.street,addressLocality:'Chas, Bokaro',addressRegion:COMPANY.region,postalCode:COMPANY.postalCode,addressCountry:'IN'} },
+      { '@type':'Organization', '@id':SITE_URL+'/#organization', name:COMPANY.name, legalName:COMPANY.legalName, url:SITE_URL+'/', logo:{'@type':'ImageObject',url:SITE_URL+'/favicon.svg'}, foundingDate:COMPANY.founded, identifier:{'@type':'PropertyValue',propertyID:'CIN',value:COMPANY.cin}, description:PAGES['/'].description, email:COMPANY.email, areaServed:[{'@type':'City',name:'Bokaro Steel City'},{'@type':'City',name:'Chas'}], contactPoint:{'@type':'ContactPoint',contactType:'sales',email:COMPANY.email,url:SITE_URL+'/contact'}, address:{'@type':'PostalAddress',streetAddress:COMPANY.street,addressLocality:'Chas, Bokaro',addressRegion:COMPANY.region,postalCode:COMPANY.postalCode,addressCountry:'IN'} },
       { '@type':'WebSite', '@id':SITE_URL+'/#website',url:SITE_URL+'/',name:COMPANY.name,alternateName:COMPANY.legalName,publisher:{'@id':SITE_URL+'/#organization'} }
     ]
   };
+}
+export function localServiceSchema() {
+  const path='/software-development-bokaro', url=SITE_URL+path;
+  return {'@context':'https://schema.org','@graph':[
+    {'@type':'WebPage','@id':url+'#webpage',url,name:PAGES[path].title,description:PAGES[path].description,isPartOf:{'@id':SITE_URL+'/#website'},mainEntity:{'@id':url+'#service'},breadcrumb:{'@id':url+'#breadcrumb'}},
+    {'@type':'Service','@id':url+'#service',name:'Software development services in Bokaro and Chas',serviceType:'Custom software development',provider:{'@type':'Organization','@id':SITE_URL+'/#organization',name:COMPANY.legalName,url:SITE_URL+'/'},areaServed:[{'@type':'City',name:'Bokaro Steel City'},{'@type':'City',name:'Chas'}],url},
+    {'@type':'BreadcrumbList','@id':url+'#breadcrumb',itemListElement:[{'@type':'ListItem',position:1,name:'Home',item:SITE_URL+'/'},{'@type':'ListItem',position:2,name:'Software development in Bokaro',item:url}]}
+  ]};
 }
 export function seoTags(path) {
   const page=pageSeo(path);
@@ -64,6 +74,7 @@ export function seoHead(path) {
   const parts=['<title>'+escapeHtml(page.title)+'</title>', ...seoTags(path).map(([attr,key,value])=>'<meta '+attr+'="'+key+'" content="'+escapeHtml(value)+'" />')];
   if(page.canonical) parts.push('<link rel="canonical" href="'+escapeHtml(page.canonical)+'" />');
   if(page.path==='/') parts.push('<script id="organization-schema" type="application/ld+json">'+JSON.stringify(organizationSchema()).replace(/</g,'\\u003c')+'</script>');
+  if(page.path==='/software-development-bokaro') parts.push('<script id="local-service-schema" type="application/ld+json">'+JSON.stringify(localServiceSchema()).replace(/</g,'\\u003c')+'</script>');
   return parts.join('\n    ');
 }
 export function applySeo(path, doc=globalThis.document) {
@@ -81,6 +92,9 @@ export function applySeo(path, doc=globalThis.document) {
   let schema=doc.getElementById('organization-schema');
   if(page.path==='/'){if(!schema){schema=doc.createElement('script');schema.id='organization-schema';schema.type='application/ld+json';doc.head.append(schema);}schema.textContent=JSON.stringify(organizationSchema());}
   else schema?.remove();
+  let local=doc.getElementById('local-service-schema');
+  if(page.path==='/software-development-bokaro'){if(!local){local=doc.createElement('script');local.id='local-service-schema';local.type='application/ld+json';doc.head.append(local);}local.textContent=JSON.stringify(localServiceSchema());}
+  else local?.remove();
 }
 export function sitemapXml() {
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+PUBLIC_PATHS.map(p=>'  <url><loc>'+SITE_URL+p+'</loc></url>').join('\n')+'\n</urlset>\n';

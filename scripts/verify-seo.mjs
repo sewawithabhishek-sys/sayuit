@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { COMPANY, PAGES, PUBLIC_PATHS, SITE_URL, pageSeo, organizationSchema, seoTags, applySeo } from '../src/seo.js';
+import { COMPANY, PAGES, PUBLIC_PATHS, SITE_URL, pageSeo, organizationSchema, localServiceSchema, seoTags, applySeo } from '../src/seo.js';
 const read = name => readFileSync('dist/'+name, 'utf8');
 const decode = s => s.replaceAll('&amp;','&').replaceAll('&#39;',"'").replaceAll('&quot;','"').replaceAll('&lt;','<').replaceAll('&gt;','>');
 const matches = (s, pattern) => [...s.matchAll(pattern)];
@@ -59,13 +59,27 @@ test('metadata updates across client-side navigation without duplicate tags',()=
   const nodes=[];
   const make = tag => ({tag,attrs:{},setAttribute(k,v){this.attrs[k]=v;},remove(){nodes.splice(nodes.indexOf(this),1);},set rel(v){this.attrs.rel=v;},get rel(){return this.attrs.rel;},set href(v){this.attrs.href=v;},get href(){return this.attrs.href;}});
   const doc={title:'',createElement:make,getElementById:id=>nodes.find(n=>n.id===id),head:{append:n=>nodes.push(n),querySelector(selector){const m=selector.match(/^(\w+)\[(\w+)="([^"]+)"\]$/);return nodes.find(n=>n.tag===m[1]&&n.attrs[m[2]]===m[3]);}}};
-  for(const path of ['/','/services','/contact?service=CRM','/404','/']){
+  for(const path of ['/','/software-development-bokaro','/services','/contact?service=CRM','/404','/']){
     applySeo(path,doc);
     const expected=pageSeo(path);
     assert.equal(doc.title,expected.title);
     assert.equal(nodes.filter(n=>n.tag==='meta').length,seoTags(path).length);
     assert.equal(nodes.filter(n=>n.rel==='canonical').length,expected.canonical?1:0);
     assert.equal(nodes.filter(n=>n.id==='organization-schema').length,expected.path==='/'?1:0);
+    assert.equal(nodes.filter(n=>n.id==='local-service-schema').length,expected.path==='/software-development-bokaro'?1:0);
     if(expected.canonical) assert.equal(nodes.find(n=>n.rel==='canonical').href,expected.canonical);
   }
+});
+
+test('local page is discoverable, substantive and has accurate service data',()=>{
+  const path='/software-development-bokaro';
+  const html=read(path.slice(1)+'.html');
+  assert.match(read('index.html'),/href="\/software-development-bokaro"/);
+  assert.match(read('index.html'),/IT company in Bokaro/);
+  for(const phrase of ['Bokaro Steel City','Retail shops and distributors','Restaurants and cafes','Schools and institutes',COMPANY.email]) assert.ok(html.includes(phrase));
+  const graph=JSON.parse(html.match(/<script id="local-service-schema" type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(graph,localServiceSchema());
+  assert.equal(graph['@graph'][1].provider.name,COMPANY.legalName);
+  assert.ok(graph['@graph'][1].areaServed.some(x=>x.name==='Chas'));
+  assert.doesNotMatch(html,/"@type":"LocalBusiness"/);
 });

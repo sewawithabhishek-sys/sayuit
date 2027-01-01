@@ -38,3 +38,7 @@
 .analytics-actions .btn{font-size:12px;min-height:40px;padding:8px 12px}
 .browser-privacy a{text-decoration:underline;text-underline-offset:3px;color:var(--mint)}
 @media(max-width:600px){.analytics-notice{flex-direction:column;align-items:stretch;gap:12px;bottom:10px;padding:14px}.analytics-actions{display:grid;grid-template-columns:1fr 1fr}.analytics-actions .btn{justify-content:center}}
+
+/* Local service page keeps the existing responsive design system. */
+.local-solutions{grid-template-columns:repeat(2,minmax(0,1fr));}
+@media(max-width:760px){.local-solutions{grid-template-columns:1fr;}}

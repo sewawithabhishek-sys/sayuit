@@ -2,7 +2,7 @@
 export function createBrowserStore(getStorage, now = () => Date.now(), makeId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`) {
   const KEY = 'saryu:local:v1';
   const TTL = 30 * 24 * 60 * 60 * 1000;
-  const routes = new Set(['/','/services','/products','/approach','/about','/contact','/404']);
+  const routes = new Set(['/','/services','/software-development-bokaro','/products','/approach','/about','/contact','/404']);
   const types = new Set(['page_view','enquiry_prepared','brief_copied','brief_downloaded','product_filter_changed','faq_opened']);
   const lengths = {name:120,email:254,company:180,service:100,budget:100,details:4000};
   const clean = fields => Object.fromEntries(Object.entries(lengths).map(([k,n]) => [k, typeof fields?.[k] === 'string' ? fields[k].slice(0,n) : '']));
