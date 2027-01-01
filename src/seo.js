@@ -3,6 +3,7 @@ export const COMPANY = Object.freeze({
   name: 'Saryu IT',
   legalName: 'Saryu IT Private Limited',
   email: 'info@saryuit.com',
+  hours: 'Monday–Saturday, 10 AM–6 PM (IST); Sunday closed',
   cin: 'U62091JH2026PTC029974',
   founded: '2026-12-29',
   incorporated: '29 December 2026',
@@ -39,7 +40,7 @@ export function organizationSchema() {
   return {
     '@context':'https://schema.org',
     '@graph': [
-      { '@type':'Organization', '@id':SITE_URL+'/#organization', name:COMPANY.name, legalName:COMPANY.legalName, url:SITE_URL+'/', logo:{'@type':'ImageObject',url:SITE_URL+'/favicon.svg'}, foundingDate:COMPANY.founded, identifier:{'@type':'PropertyValue',propertyID:'CIN',value:COMPANY.cin}, description:PAGES['/'].description, email:COMPANY.email, areaServed:[{'@type':'City',name:'Bokaro Steel City'},{'@type':'City',name:'Chas'}], contactPoint:{'@type':'ContactPoint',contactType:'sales',email:COMPANY.email,url:SITE_URL+'/contact'}, address:{'@type':'PostalAddress',streetAddress:COMPANY.street,addressLocality:'Chas, Bokaro',addressRegion:COMPANY.region,postalCode:COMPANY.postalCode,addressCountry:'IN'} },
+      { '@type':['Organization','LocalBusiness'], '@id':SITE_URL+'/#organization', name:COMPANY.legalName, alternateName:COMPANY.name, legalName:COMPANY.legalName, url:SITE_URL+'/', logo:{'@type':'ImageObject',url:SITE_URL+'/favicon.svg'}, foundingDate:COMPANY.founded, identifier:{'@type':'PropertyValue',propertyID:'CIN',value:COMPANY.cin}, description:PAGES['/'].description, email:COMPANY.email, openingHoursSpecification:{'@type':'OpeningHoursSpecification',dayOfWeek:['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],opens:'10:00',closes:'18:00'}, areaServed:[{'@type':'City',name:'Bokaro Steel City'},{'@type':'City',name:'Chas'}], contactPoint:{'@type':'ContactPoint',contactType:'sales',email:COMPANY.email,url:SITE_URL+'/contact'}, address:{'@type':'PostalAddress',streetAddress:COMPANY.street,addressLocality:'Chas, Bokaro',addressRegion:COMPANY.region,postalCode:COMPANY.postalCode,addressCountry:'IN'} },
       { '@type':'WebSite', '@id':SITE_URL+'/#website',url:SITE_URL+'/',name:COMPANY.name,alternateName:COMPANY.legalName,publisher:{'@id':SITE_URL+'/#organization'} }
     ]
   };

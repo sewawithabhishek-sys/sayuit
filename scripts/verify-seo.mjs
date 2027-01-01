@@ -33,6 +33,11 @@ test('home structured data and sitemap',()=>{
   const graph=JSON.parse(html.match(/<script id="organization-schema" type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(graph,organizationSchema());
   assert.equal(graph['@graph'][0].legalName,COMPANY.legalName);
+  assert.ok(graph['@graph'][0]['@type'].includes('LocalBusiness'));
+  assert.equal(graph['@graph'][0].openingHoursSpecification.opens,'10:00');
+  assert.equal(graph['@graph'][0].openingHoursSpecification.closes,'18:00');
+  assert.ok(html.includes(COMPANY.hours));
+  assert.equal(graph['@graph'][0].telephone,undefined);
   const links=matches(read('sitemap.xml'),/<loc>(.*?)<\/loc>/g).map(m=>m[1]);
   assert.deepEqual(links,PUBLIC_PATHS.map(p=>SITE_URL+p));
   assert.equal(new Set(Object.values(PAGES).map(x=>x.title)).size,PUBLIC_PATHS.length);
