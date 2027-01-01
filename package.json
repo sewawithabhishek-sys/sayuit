@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build --ssr src/prerender.jsx --outDir .seo-ssr && node .seo-ssr/prerender.js",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "test:seo": "node --test scripts/verify-seo.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
